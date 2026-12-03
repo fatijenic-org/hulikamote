@@ -15,6 +15,9 @@ vehicle going another way. The rule then flagged random vehicles, coming and goi
 
 A vehicle that goes straight on for a few seconds starts again from its new heading, so a long gentle bend of the road is not a turn.
 Left and right are as the driver sees them: a right turn is clockwise on the picture. A picture that is not new is ignored.
+
+UTurnWatch (the same watch, tuned for the Illegal U-turn rule) believes a swing of 150 degrees or more, and only when the vehicle also
+moved sideways off the line it came in on (a vehicle that merely reverses in a straight line is not making a U-turn).
 """
 import math
 from collections import namedtuple
@@ -33,6 +36,8 @@ LOOK_WIDTHS = 1.0          # the heading now is read over this much travel ...
 LOOK_MIN_PX = 20.0         # ... and at least this many pixels
 MIN_SWING_DEG = 45.0       # a swing smaller than this is a bend, not a turn
 MAX_SWING_DEG = 150.0      # a swing wider than this is a U-turn
+U_TURN_DEG = 150.0         # the U-turn rule: a swing of this many degrees or more ...
+U_TURN_SIDEWAYS_WIDTHS = 0.75   # ... and the vehicle must be this many box widths off the line it came in on (not just reversing)
 MOVING_WIDTHS_PER_S = 0.3  # it must travel at least this many box widths a second over the look: a stopped box is not turning
 HOLD_SAMPLES = 4           # pictures in a row with the same verdict
 HOLD_MIN_SPAN_S = 0.3      # ... covering at least this much time
@@ -52,6 +57,9 @@ def _unit(x: float, y: float):
 class TurnWatch:
     """The memory of one vehicle (one ledger) about one turn rule in one zone. Feed it every NEW picture with update()."""
 
+    min_swing = MIN_SWING_DEG
+    max_swing = MAX_SWING_DEG
+
     def __init__(self):
         self.done = False             # it was flagged: nothing more to watch
         self.last_t = None            # time of the newest picture seen (a picture is only ever used once)
@@ -61,6 +69,7 @@ class TurnWatch:
     def _forget(self) -> None:
         self.run: list = []           # (t, x, y, w, h): the pictures of the current run
         self.entry = None             # unit heading of its first stretch
+        self.entry_xy = None          # where that stretch began (the line it came in on runs through here along `entry`)
         self.entry_t = 0.0            # time when that stretch ended (a time, not an index: the oldest pictures of a long run are dropped)
         self.hold_n = 0
         self.hold_t0 = 0.0
@@ -104,6 +113,7 @@ class TurnWatch:
             for j in range(1, len(self.run)):
                 if math.hypot(self.run[j][1] - x0, self.run[j][2] - y0) >= need:
                     self.entry = _unit(self.run[j][1] - x0, self.run[j][2] - y0)
+                    self.entry_xy = (x0, y0)
                     self.entry_t = self.run[j][0]
                     self.arm_sig = signature() if signature else None
                     break
@@ -126,13 +136,13 @@ class TurnWatch:
         cosine = max(-1.0, min(1.0, self.entry[0] * current[0] + self.entry[1] * current[1]))
         angle = math.degrees(math.acos(cosine))
         self.last_angle = angle
-        side = "right" if self.entry[0] * current[1] - self.entry[1] * current[0] > 0 else "left"
+        side = self._side(self.entry, current)
 
         if moving and angle < STRAIGHT_DEG:         # straight on: after a while it is the new "way in" (a long bend is not a turn)
             if self.straight_since is None:
                 self.straight_since = t
             elif t - self.straight_since >= REBASE_S:
-                self.entry, self.entry_t, self.straight_since = current, t, None
+                self.entry, self.entry_t, self.straight_since, self.entry_xy = current, t, None, (x, y)
                 self._reset_hold()
                 return None
         elif angle >= STRAIGHT_DEG:
@@ -141,7 +151,7 @@ class TurnWatch:
             self.arm_sig = blend_signature(self.arm_sig, signature())
         self.sig_n += 1
 
-        hit = moving and MIN_SWING_DEG <= angle <= MAX_SWING_DEG and judge(self.entry, current, side)
+        hit = moving and self.min_swing <= angle <= self.max_swing and self._accepts(judge, current, side, x, y, w)
         if not hit or (self.hold_side is not None and side != self.hold_side):
             self._reset_hold()
             if not hit:
@@ -161,3 +171,30 @@ class TurnWatch:
 
     def _reset_hold(self) -> None:
         self.hold_n, self.hold_side = 0, None
+
+    def _side(self, entry, current) -> str:
+        """Which way it turned, as the driver sees it: a right turn is clockwise on the picture."""
+        return "right" if entry[0] * current[1] - entry[1] * current[0] > 0 else "left"
+
+    def _accepts(self, judge, current, side, x, y, w) -> bool:
+        """Is this swing a BANNED turn? (the rule's own test; a watch for another rule adds conditions here)"""
+        return bool(judge(self.entry, current, side))
+
+
+class UTurnWatch(TurnWatch):
+    """One vehicle against the U-turn rule: the heading is back along the way it came in (150 degrees or more), after a path that really
+    went round: it is at least 0.75 box widths off the line it came in on. Everything else is as in TurnWatch (one run, no jumps, held
+    for several pictures, the same colours, really moving)."""
+
+    min_swing = U_TURN_DEG
+    max_swing = 180.0
+
+    def _side(self, entry, current) -> str:
+        return "round"          # near 180 degrees left and right flip with every wobble: a U-turn has no side to hold on to
+
+    def _accepts(self, judge, current, side, x, y, w) -> bool:
+        if self.entry_xy is None:
+            return False
+        ex, ey = self.entry_xy
+        sideways = abs((x - ex) * self.entry[1] - (y - ey) * self.entry[0])      # distance from the entry line
+        return sideways >= U_TURN_SIDEWAYS_WIDTHS * w and bool(judge(self.entry, current, side))

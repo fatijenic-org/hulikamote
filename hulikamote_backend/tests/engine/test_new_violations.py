@@ -69,6 +69,20 @@ def test_u_turn_ignores_a_vehicle_that_only_reverses_in_a_straight_line():
     assert not drive(mgr, path, u_turn(mgr))
 
 
+def test_u_turn_ignores_a_tracker_number_that_jumps_to_a_vehicle_going_the_other_way():
+    """The old rule read the heading of a tracker NUMBER: a number handed to another vehicle looked like a U-turn."""
+    mgr = ActiveLedgerManager()
+    path = [(1000, 1500 - 9 * i) for i in range(20)] + [(1600, 700 + 9 * i) for i in range(30)]   # one number, two vehicles
+    assert not drive(mgr, path, u_turn(mgr))
+    assert "illegal_u_turn" not in mgr.ledgers[1].violations
+
+
+def test_u_turn_keeps_the_place_where_the_vehicle_turned_for_the_evidence_path():
+    mgr = ActiveLedgerManager()
+    assert drive(mgr, u_turn_path(), u_turn(mgr))
+    assert mgr.ledgers[1].cross_points
+
+
 def test_u_turn_ignores_box_jitter_on_a_stopped_car():
     mgr = ActiveLedgerManager()
     assert not drive(mgr, [(1000 + (i % 2) * 3, 1000 + (i % 3)) for i in range(60)], u_turn(mgr))

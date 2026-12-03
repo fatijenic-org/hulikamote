@@ -92,6 +92,12 @@ class CameraSource:
         # Live sources only: called as tap(image, arrived) from the reader thread for EVERY picture the camera delivers, not
         # only the ones the processing loop gets round to reading. Must be quick. An error in it never stops the camera.
         self.tap = None
+        # Streams OpenCV cannot read (H.265 camera, odd RTMP / UDP feed) are read by the ffmpeg program instead (video_convert.FfmpegPipe).
+        # Only for real streams, never when a test hands in its own capture_factory.
+        self._pipe_ok = capture_factory is None
+        self._use_pipe = False
+        self._empty_opens = 0                  # opened, but not one picture came out: twice in a row = switch to the pipe
+        self.reader = "opencv"
 
     @property
     def live(self) -> bool:
@@ -100,6 +106,8 @@ class CameraSource:
     # ── opening ──────────────────────────────────────────────────────────────
     def _open(self):
         kind, target = self.spec.kind, self.spec.target
+        if kind in ("rtsp", "http", "stream") and self._use_pipe:
+            return self._open_pipe()
         if kind in ("rtsp", "http", "stream"):
             params = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, OPEN_TIMEOUT_MS, cv2.CAP_PROP_READ_TIMEOUT_MSEC, READ_TIMEOUT_MS]
             with _ENV_LOCK:                    # ffmpeg reads this variable while opening
@@ -116,11 +124,22 @@ class CameraSource:
             cap = self._factory(target)
         if not cap.isOpened():
             cap.release()
+            if kind in ("rtsp", "http", "stream") and self._pipe_ok:
+                return self._open_pipe()       # OpenCV cannot open it: maybe ffmpeg itself can
             return None
         self.width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or self.width)
         self.height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or self.height)
         self.source_fps = _sane_fps(cap.get(cv2.CAP_PROP_FPS), self.source_fps)
         return cap
+
+    def _open_pipe(self):
+        from engine.video_convert import open_pipe
+        pipe = open_pipe(self.spec.target)
+        if pipe is None:
+            return None
+        self._use_pipe, self.reader = True, "ffmpeg"
+        self.width, self.height, self.source_fps = pipe.width, pipe.height, pipe.fps
+        return pipe
 
     def start(self) -> bool:
         """Files open now (False if they cannot be read). Live sources connect in the background (always True)."""
@@ -146,12 +165,20 @@ class CameraSource:
             attempt = 0
             self.state = "live"
             self._last_arrival = None
+            pictures = 0
             while not self._stop.is_set():
                 ok, image = cap.read()
                 if not ok or image is None:
                     break
+                pictures += 1
                 self._publish(image)
             cap.release()
+            if pictures == 0 and not self._use_pipe and self._pipe_ok and self.spec.kind in ("rtsp", "http", "stream"):
+                self._empty_opens += 1
+                if self._empty_opens >= 2:     # it opens but OpenCV cannot decode it (often H.265): let ffmpeg read it
+                    self._use_pipe = True
+            elif pictures:
+                self._empty_opens = 0
             if not self._stop.is_set():
                 self.state = "offline"
                 self.reconnects += 1
@@ -221,7 +248,7 @@ class CameraSource:
             "kind": self.spec.kind, "label": self.spec.label, "state": self.state,
             "width": self.width, "height": self.height, "source_fps": round(self.source_fps, 1),
             "input_fps": round(self.input_fps, 1), "lag_ms": round(self.lag_ms),
-            "reconnects": self.reconnects, "dropped": self.dropped,
+            "reconnects": self.reconnects, "dropped": self.dropped, "reader": self.reader,
         }
 
     def stop(self) -> None:

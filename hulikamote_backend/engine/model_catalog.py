@@ -32,6 +32,9 @@ TYPES = {
     "cabin": {"folder": "Cabin Models", "key": "cabin_specialist", "label": "Cabin model",
               "job": "Windshield, seatbelt, phone and side mirrors (No Seatbelt, Missing Mirror).",
               "applies": "Used from the next analysis."},
+    "signs": {"folder": "Sign Detectors", "key": "sign_detector", "label": "Road sign detector",
+              "job": "Finds road signs on the setup picture (Restricted lane, Truck ban, Tricycle ban signs).",
+              "applies": "Used the next time you press Find the signs on the picture."},
 }
 DEFAULT_FILES = {"helmet": "helmet_specialist.onnx", "plate": "plate_specialist.onnx",
                  "cabin": "cabin_specialist.onnx"}

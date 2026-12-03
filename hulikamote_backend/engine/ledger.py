@@ -86,7 +86,7 @@ class TrackLedger:
         self.cross_points: list = []      # (t, x, y) where the vehicle was seen to cut a solid line or to turn the banned way (drawn on the live evidence photo)
         self.turn_watch: dict = {}        # (rule, zone index) -> TurnWatch: what Illegal turn has learned about this vehicle
         self.swerve_watch: dict = {}      # (rule, zone index) -> SwerveWatch: what Swerving has learned about this vehicle
-        self.pass_watch: dict = {}        # other vehicle's number -> PassWatch: what Overtaking on the right has seen of this vehicle passing it
+        self.pass_watch: dict = {}        # other vehicle's number -> PairWatch (engine/violations/pass_watch.py): what Overtaking on the right has seen of this vehicle against that one
         self.run_mark = None              # RunMark (engine/violations/run_mark.py): when the current continuous run of the path began
         self.made_stop: set = set()       # keys of stop-sign zones where it came to a full stop
         self.votes: dict = {}             # violation -> deque of recent True/False looks (see vote)

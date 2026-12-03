@@ -6,6 +6,7 @@ import random
 import sys
 import threading as _threading
 import time
+import types
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,7 @@ from engine.stage_timer import TIMER
 from store import add_violation, MOCK_CLASSES, MOCK_USERS
 import yolo_inference
 from yolo_inference import get_inference, set_keep_conf
+from engine import detection_style
 
 router = APIRouter(prefix="/ws", tags=["stream"])
 
@@ -88,7 +90,8 @@ STREAM_JPEG_QUALITY = 55
 # cv2 drawing, JPEG encode) fast regardless of source resolution.
 MAX_PROCESSING_HEIGHT = 720
 
-SNAPSHOTS_DIR = Path(__file__).parent.parent / "snapshots"
+from snapshot_location import root as _snapshots_root
+SNAPSHOTS_DIR = _snapshots_root()
 
 # Single-threaded executor: the IoU tracker and ONNX session are stateful and
 # NOT thread-safe. Using max_workers=1 ensures frames are processed strictly
@@ -146,6 +149,7 @@ def _build_pipeline():
     pipeline.release_early = True       # live: the ticket of a parked vehicle is made while it stands there, not when it leaves (ledger.release_early)
     if _rules_off:
         pipeline.set_active_rules([k for k in pipeline.setup_violations if k not in _rules_off])
+    detection_style.apply(_stabilizer_settings.get("style", detection_style.DEFAULT))      # Clean / Balanced / Catch more
     if _stabilizer_settings:
         pipeline.stabilizer.configure(_stabilizer_settings.get("on"), _stabilizer_settings.get("hold_s"))
         if _stabilizer_settings.get("keep_conf") is not None:
@@ -176,18 +180,24 @@ def stabilizer_state() -> dict:
     pipeline = _pipeline
     stab = getattr(pipeline, "stabilizer", None)
     if stab is None:
-        return {"on": True, "hold_s": 0.8, "keep_conf": yolo_inference.KEEP_CONF, "ghost_boxes": 0, "rescued": 0, "covered": 0}
-    return {"on": stab.enabled, "hold_s": stab.hold_s, "keep_conf": yolo_inference.KEEP_CONF, **stab.stats}
+        return {"on": True, "hold_s": 0.8, "keep_conf": yolo_inference.KEEP_CONF, "style": _stabilizer_settings.get("style", detection_style.DEFAULT),
+                "ghost_boxes": 0, "rescued": 0, "covered": 0}
+    return {"on": stab.enabled, "hold_s": stab.hold_s, "keep_conf": yolo_inference.KEEP_CONF,
+            "style": _stabilizer_settings.get("style", detection_style.DEFAULT), **stab.stats}
 
 
-def set_stabilizer(on=None, hold_s=None, keep_conf=None) -> dict:
+def set_stabilizer(on=None, hold_s=None, keep_conf=None, style=None) -> dict:
     """Switch the box stabilizer, change how long a lost box is held, or the lowest score a tracked vehicle keeps its box at
     (the choice also holds for the pipelines built later)."""
     if on is not None:
         _stabilizer_settings["on"] = bool(on)
     if hold_s is not None:
         _stabilizer_settings["hold_s"] = max(0.0, min(5.0, float(hold_s)))
-    if keep_conf is not None:
+    if style is not None:                                   # a style sets the start cutoff, keep score and guard limits together
+        chosen = detection_style.apply(style)
+        _stabilizer_settings["style"] = chosen["id"]
+        _stabilizer_settings["keep_conf"] = chosen["keep"]
+    if keep_conf is not None:                               # ... and a keep score picked by hand comes after it
         _stabilizer_settings["keep_conf"] = set_keep_conf(keep_conf)
     stab = getattr(_pipeline, "stabilizer", None)
     if stab is not None:
@@ -431,6 +441,24 @@ def quality_profile(config) -> dict:
     return QUALITY_PROFILES.get(str((config or {}).get("quality_mode") or "fast"), QUALITY_PROFILES["fast"])
 
 
+# The Live Monitor's "HD picture" switch (changed while the monitor runs): the picture sent to the SCREEN is cut from the ORIGINAL video picture,
+# not from the shrunk one the models work on, at least this wide and this little compressed. The models, the boxes, the tickets and the GPU work
+# are the same either way; it costs some CPU (one more resize of the big picture and a bigger JPEG, in a worker thread) and more data per picture.
+DISPLAY_SHARP_MIN_WIDTH = 1280
+DISPLAY_SHARP_MIN_QUALITY = 80
+_display_sharp = True
+
+
+def set_display_sharp(on: bool) -> bool:
+    global _display_sharp
+    _display_sharp = bool(on)
+    return _display_sharp
+
+
+def display_sharp() -> bool:
+    return _display_sharp
+
+
 # The violations whose overlay objects (signs, painted crosswalks and lines) are NOT drawn on the live picture: the Live Monitor's
 # "Layers" checklist. A set shared by every pipeline: changing it takes effect on the next picture.
 _hidden_overlays: set[str] = set()
@@ -475,12 +503,31 @@ def _layered(items: list) -> list:
     return [{k: v for k, v in item.items() if k != "arrows"} for item in items]
 
 
-def _picture_b64_timed(frame, pipeline=None, detections=()) -> str:
+def _scaled_detections(detections, k: float):
+    """The vehicles of the last judged picture for a picture `k` times as big (only what the overlay paint needs: the box and the class)."""
+    out = []
+    for d in detections or ():
+        box = getattr(d, "bbox", None)
+        if box is not None:
+            out.append(types.SimpleNamespace(bbox=[v * k for v in box], cls=getattr(d, "cls", None)))
+    return out
+
+
+def _picture_b64_timed(frame, pipeline=None, detections=(), big=None) -> str:
     """_picture_b64 with its time kept (it runs in a worker thread, started as soon as the picture is read). With a `pipeline` the overlay
-    objects of the set-up violations are painted on the picture first."""
+    objects of the set-up violations are painted on the picture first. `big` = the original picture (the models work on `frame`, a shrunk copy):
+    with the HD switch on, the picture for the screen is cut from it."""
     t0 = time.perf_counter()
     prof = quality_profile(getattr(pipeline, "config", None))
-    out = _picture_b64(_with_overlays(frame, pipeline, detections), prof["pic_w"], prof["q"])
+    if _display_sharp:
+        width, quality = max(prof["pic_w"], DISPLAY_SHARP_MIN_WIDTH), max(prof["q"], DISPLAY_SHARP_MIN_QUALITY)
+        source = big if big is not None else frame
+        if source.shape[1] > width:
+            source = cv2.resize(source, (width, max(1, round(source.shape[0] * width / source.shape[1]))), interpolation=cv2.INTER_AREA)
+        k = source.shape[1] / max(1, frame.shape[1])                       # the boxes of the vehicles are in the models' picture
+        out = _picture_b64(_with_overlays(source, pipeline, detections if k == 1.0 else _scaled_detections(detections, k)), width, quality)
+    else:
+        out = _picture_b64(_with_overlays(frame, pipeline, detections), prof["pic_w"], prof["q"])
     TIMER.add("encode", time.perf_counter() - t0)
     return out
 
@@ -561,6 +608,7 @@ _current_ws_id = None
 # The Live Monitor's "Set up violations" is drawn on ONE frozen picture of the running camera. The loop keeps a copy of the
 # camera's newest picture once a second; capture_reference() freezes it (full size, at most 1920 wide) for the dashboard.
 _latest_picture = None
+LIVE_VIDEO_CLOCK: dict | None = None     # ClockInfo.to_dict() of the video file the live feed plays (None: no time known)
 _latest_picture_at = 0.0
 _reference: dict | None = None
 REFERENCE_MAX_WIDTH = 1920
@@ -1232,6 +1280,24 @@ async def _real_loop(websocket: WebSocket, start_s: float = 0.0):
     preview: dict = {"b64": None}        # the newest finished picture, kept in memory for the "Processing" view only
     run_t0: list = [None]                # video time of the first finished picture: the timeline counts from there
     feed_started = time.monotonic()      # the video's own clock for the timeline: seconds since this run began
+    video_clock: dict = {}               # the real time of day of a video FILE ({"start", "label"}), read once in the background
+    global LIVE_VIDEO_CLOCK
+    LIVE_VIDEO_CLOCK = None              # the tickets of this run take their time from it (see routers/forensic.py publish_live_ticket)
+    if not source.live:
+        def _read_video_clock(path=VIDEO_SOURCE):
+            try:
+                spec = parse_source(path)
+                if spec.kind != "file":
+                    return
+                from engine.video_clock import resolve_clock
+                found = resolve_clock(spec.target)
+                if found.start is not None:
+                    video_clock.update({"start": found.start.isoformat(timespec="seconds"), "label": found.to_dict().get("label", "")})
+                    global LIVE_VIDEO_CLOCK
+                    LIVE_VIDEO_CLOCK = found.to_dict()
+            except Exception:
+                pass                     # no time shown: the position of the video still is
+        _threading.Thread(target=_read_video_clock, daemon=True, name="video-clock").start()
     control_task = None
     run_syncer = None
     if playout is not None and not continuous:
@@ -1426,6 +1492,8 @@ async def _real_loop(websocket: WebSocket, start_s: float = 0.0):
             info = playout.info()
             if not source.live:
                 info["pos_s"] = round(start_s + (playout.play_t or 0.0), 2)   # where on the video the screen is (Refresh / Resume go on from here)
+                if video_clock:
+                    info["clock"] = video_clock                               # the time of day of the video's first picture (the screen adds pos_s)
             t0 = run_t0[0] or 0.0                                             # the timeline: seconds from the start of this run
             for key in ("first_s", "play_s", "proc_s"):
                 if info.get(key) is not None:
@@ -1565,7 +1633,8 @@ async def _real_loop(websocket: WebSocket, start_s: float = 0.0):
                 road_version = road.version
                 pipeline.set_learned_zones(road.active_zones())
             # The JPEG starts now, in a worker thread, so it is ready (or nearly) when the picture is shown.
-            encoding = None if PICTURE_MODE == "relay" else loop.run_in_executor(None, _picture_b64_timed, frame, pipeline, last_yolo_results)
+            encoding = None if PICTURE_MODE == "relay" else loop.run_in_executor(
+                None, _picture_b64_timed, frame, pipeline, last_yolo_results, item.image if item.image is not frame else None)
 
             frame_idx += 1
             run_inference = True if INFER_EVERY_N_FRAMES == 0 else (frame_idx % (INFER_EVERY_N_FRAMES + 1) == 0)

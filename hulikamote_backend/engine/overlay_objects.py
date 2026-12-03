@@ -51,6 +51,7 @@ KINDS: dict[str, dict] = {
     "stop_sign": {"share": 0.05, "stand": "post", "tint": (40, 40, 200), "label": "Stop sign"},
     "no_left_turn": {"share": 0.05, "stand": "post", "tint": (0, 128, 255), "label": "No left turn sign"},
     "no_right_turn": {"share": 0.05, "stand": "post", "tint": (0, 128, 255), "label": "No right turn sign"},
+    "no_u_turn": {"share": 0.05, "stand": "post", "tint": (0, 200, 255), "label": "No U-turn sign"},
     "traffic_light_red": {"share": 0.026, "stand": "post", "tint": (40, 40, 200), "label": "Traffic light"},
     "traffic_light_yellow": {"share": 0.026, "stand": "post", "tint": (0, 200, 250), "label": "Traffic light"},
     "traffic_light_green": {"share": 0.026, "stand": "post", "tint": (60, 200, 60), "label": "Traffic light"},
@@ -306,6 +307,23 @@ def _no_turn(side: str):
     return make
 
 
+def _no_u_turn(w: int, stand: str) -> tuple[np.ndarray, np.ndarray]:
+    """A round "no U-turn" sign: a black arrow that goes up, bends over to the left and comes back down, under the red ring and slash."""
+    def plate(c: _Canvas, w: int, h: int) -> None:
+        cx = cy = w / 2
+
+        def at(dx: float, dy: float) -> tuple[float, float]:
+            return cx + dx * w, cy + dy * w
+        c.disc(cx, cy, w * 0.50, WHITE, shade=False)
+        c.ring(cx, cy, w * 0.46, w * 0.35, RED)
+        bend = [at(0.11 * math.cos(math.radians(a)), -0.04 - 0.11 * math.sin(math.radians(a))) for a in range(0, 181, 15)]
+        c.stroke([at(0.11, 0.25), *bend, at(-0.11, 0.06)], BLACK, w * 0.075)                    # up, over the top, back down
+        c.polygon([at(-0.11, 0.22), at(-0.22, 0.06), at(0.00, 0.06)], BLACK)                     # the arrow head, pointing down
+        d = w * 0.30
+        c.stroke([(cx - d, cy - d), (cx + d, cy + d)], RED, w * 0.075)
+    return _plated(w, stand, w, plate)
+
+
 def _traffic_light(state: str):
     on = {"red": (40, 40, 235), "yellow": (30, 200, 250), "green": (70, 205, 60)}
     off = {"red": (20, 20, 75), "yellow": (20, 65, 75), "green": (25, 75, 25)}
@@ -353,6 +371,7 @@ _FLAT = {
     "no_trucks": _no_trucks,
     "stop_sign": _stop_sign,
     "no_left_turn": _no_turn("left"), "no_right_turn": _no_turn("right"),
+    "no_u_turn": _no_u_turn,
     "no_tricycles": lambda w, s: _rect_plate(w, s, WHITE, RED, RED, ("NO", "TRICYCLES")),
     "sidewalk": lambda w, s: _rect_plate(w, s, WHITE, BLUE, BLUE, ("NO VEHICLES", "SIDEWALK")),
     "traffic_light_red": _traffic_light("red"), "traffic_light_yellow": _traffic_light("yellow"),

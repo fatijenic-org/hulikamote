@@ -300,6 +300,27 @@ async def reference_frame():
 scan = SetupScan()
 
 
+@router.post("/video/signs/find")
+async def find_signs(rule: str):
+    """The road signs of `rule` (restricted_lane, truck_ban, tricycle_on_highway, illegal_u_turn) found on the setup picture, as proposals in the 1920x1080
+    reference space: {"ok": True, "signs": [{"type", "facing", "confidence", "x", "y", "w", "h"}]} or {"ok": False, "reason"}."""
+    import asyncio
+    import numpy as np
+    from engine import sign_finder
+    data = stream.reference_jpeg()
+    if not data:
+        return {"ok": False, "reason": "There is no setup picture yet."}
+    frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        return {"ok": False, "reason": "The setup picture could not be read."}
+    try:
+        found = await asyncio.to_thread(sign_finder.find, frame, rule)
+    except RuntimeError as exc:
+        return {"ok": False, "reason": str(exc)}
+    h, w = frame.shape[:2]
+    return {"ok": True, "signs": sign_finder.as_signs(found, (w, h))}
+
+
 @router.post("/video/scan")
 async def start_road_scan():
     """Start the scan. {"ok": True, "detect": status} or {"ok": False, "reason"}. Poll GET /video/scan."""
@@ -555,9 +576,12 @@ async def get_live_rules():
 @router.post("/live/stabilizer")
 async def set_live_stabilizer(body: dict):
     """The box stabilizer: {"on": bool, "hold_s": seconds a lost box stays on the screen (0 to 5), "keep_conf": the lowest score a tracked
-    vehicle keeps its box at (0 = off)}. Only what is sent changes."""
+    vehicle keeps its box at (0 = off), "style": clean | balanced | catch_more (start cutoff, keep score and guard limits together)}.
+    Only what is sent changes."""
     try:
-        return stream.set_stabilizer(body.get("on"), body.get("hold_s"), body.get("keep_conf"))
+        return stream.set_stabilizer(body.get("on"), body.get("hold_s"), body.get("keep_conf"), body.get("style"))
+    except KeyError as exc:
+        raise HTTPException(status_code=400, detail="The detection style must be clean, balanced or catch_more.") from exc
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="The hold time and the score must be numbers.") from exc
 
@@ -590,6 +614,77 @@ async def set_live_record(body: dict):
         return live_run.write_settings(bool(body.get("save")), str(body.get("dir") or ""))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ─── Where the snapshots (evidence photos) are kept (snapshot_location.py) ──────────────────────────────────────
+
+def _snapshots_busy() -> str:
+    """Why the location cannot change now ('' = it can). A run that writes photos while they are moved would split them."""
+    from engine import live_run
+    from routers import forensic
+    if live_run.CURRENT.get("run"):
+        return "The Live Monitor is running. Stop it first."
+    if any(isinstance(t, dict) and t.get("status") == "processing" for t in list(forensic.forensic_tasks.values())):
+        return "An analysis is running. Wait until it is done."
+    return ""
+
+
+@router.get("/snapshots")
+def get_snapshot_location():
+    """Where photos go now, what was chosen, whether the folder answers, and the photo move (if any):
+    {chosen, active, local, using_fallback, fallback_reason, restart_needed, writable_now, problem_now, free_gb, moving, move: {...}}."""
+    import snapshot_location
+    return {**snapshot_location.status(), "move": snapshot_location.move_progress()}
+
+
+@router.get("/snapshots/size")
+def get_snapshot_size():
+    """What the photos in the folder in use weigh: {files, gb, complete}. A slow disk can take some seconds."""
+    import snapshot_location
+    return snapshot_location.folder_stats(snapshot_location.evidence_dir())
+
+
+@router.post("/snapshots/check")
+def check_snapshot_location(body: dict = Body(...)):
+    """Is the folder fit to keep photos (made when missing, writable, enough room)? {ok, reason, free_gb}"""
+    import snapshot_location
+    return snapshot_location.check(str(body.get("dir") or ""))
+
+
+@router.post("/snapshots")
+def set_snapshot_location(body: dict = Body(...)):
+    """Keep the folder as the default for the photos ('' = back to this PC) and, with "move", carry the photos saved so far to it in the
+    background. It applies after the next backend restart. {"dir": str, "move": bool}"""
+    import snapshot_location
+    busy = _snapshots_busy()
+    if busy:
+        raise HTTPException(status_code=409, detail=busy)
+    folder = str(body.get("dir") or "").strip()
+    try:
+        info = snapshot_location.check(folder)
+        if not info["ok"]:
+            raise ValueError(info["reason"])
+        target = Path(folder) if folder else snapshot_location.LOCAL_ROOT
+        if bool(body.get("move")) and target.resolve() != snapshot_location.root().resolve():     # already there: nothing to move
+            snapshot_location.start_move(snapshot_location.root(), target)
+        status = snapshot_location.set_location(folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**status, "move": snapshot_location.move_progress()}
+
+
+@router.post("/snapshots/move/resume")
+def resume_snapshot_move():
+    """Carry on a photo move that stopped with photos left in the old place (drive dropped, disk full)."""
+    import snapshot_location
+    busy = _snapshots_busy()
+    if busy:
+        raise HTTPException(status_code=409, detail=busy)
+    try:
+        snapshot_location.resume_move()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**snapshot_location.status(), "move": snapshot_location.move_progress()}
 
 
 # ─── Replay of a saved run (engine/replay_run.py) ───────────────────────────────────────────────────────────────
@@ -912,6 +1007,18 @@ async def clear_live_tickets_endpoint():
     return {"ok": True, **await forensic_router.clear_live_tickets()}
 
 
+@router.get("/live/display")
+async def get_live_display():
+    """The Live Monitor's HD picture switch: {"sharp": bool}."""
+    return {"sharp": stream.display_sharp()}
+
+
+@router.post("/live/display")
+async def set_live_display(sharp: bool):
+    """Switch the HD picture on or off while the monitor runs (it takes effect on the next picture). Models and tickets are not touched."""
+    return {"sharp": stream.set_display_sharp(sharp)}
+
+
 @router.post("/live/reset")
 async def reset_live_setup():
     """The Live Monitor starts empty each time it is opened: no violations, no zones, no road markings, no setup picture, no saved or learned
@@ -1011,7 +1118,8 @@ async def connect_phone():
 
 
 UPLOAD_DIR =Path(__file__).parent.parent / "snapshots" / "live_uploads"
-_ALLOWED_VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
+from engine import video_convert
+_ALLOWED_VIDEO_EXT = video_convert.ACCEPTED_EXT       # plain videos + CCTV recorder exports (.dav, .264 ...): those are converted first
 
 
 def _video_info(path: Path) -> dict | None:
@@ -1043,12 +1151,42 @@ async def use_video_file(path: str):
         raise HTTPException(status_code=404, detail="That file is not on the backend PC.")
     if file.suffix.lower() not in _ALLOWED_VIDEO_EXT:
         raise HTTPException(status_code=400, detail=f"Unsupported video type '{file.suffix.lower()}'")
+    converting = _convert_if_needed(file)
+    if converting is not None:
+        return converting
     video = _video_info(file)
     if video is None:
         raise HTTPException(status_code=400, detail="Cannot open that video")
     _remember_source(str(file))
     _apply_video_source(str(file))
     return {"message": "Live source updated", "path": str(file), "video": video}
+
+
+def _convert_if_needed(file: Path) -> dict | None:
+    """None when the file plays as it is. Otherwise its conversion is started (or found done) and the answer says so:
+    {"converting": True, "job": {...}}. The dashboard waits for the job, then uses job["output"] (a plain .mp4)."""
+    reason = video_convert.check(file)
+    if reason is None:
+        return None
+    job = video_convert.CONVERTER.start(file, reason)
+    return {"message": f"Converting the video first ({reason})", "converting": True, "job": job}
+
+
+@router.get("/video/convert/{job_id}")
+async def video_convert_status(job_id: str):
+    """A conversion started by use-file / upload: state working | ready | failed | cancelled, progress 0..1 (null = length unknown)."""
+    job = video_convert.CONVERTER.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="No such conversion")
+    return job
+
+
+@router.post("/video/convert/{job_id}/cancel")
+async def video_convert_cancel(job_id: str):
+    job = video_convert.CONVERTER.cancel(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="No such conversion")
+    return job
 
 
 @router.post("/video/upload")
@@ -1061,6 +1199,9 @@ async def upload_video_source(file: UploadFile = File(...)):
     dest = UPLOAD_DIR / f"{uuid.uuid4().hex}{ext}"
     with open(dest, "wb") as out:
         shutil.copyfileobj(file.file, out)
+    converting = _convert_if_needed(dest)
+    if converting is not None:                          # the upload is kept until the next one: the conversion reads it
+        return converting
     video = _video_info(dest)                           # also what the dashboard's "ready" card shows
     if video is None:
         dest.unlink(missing_ok=True)

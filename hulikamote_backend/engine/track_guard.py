@@ -38,6 +38,15 @@ COLOUR_CHECK_TRAVEL = 0.5     # the colours are compared only when it moved more
 COLOUR_CHECK_GAP_S = 0.5
 _VELOCITY_SAMPLES = 8
 
+# 1.0 = the limits above. A "looser" style widens them (more cars keep one ticket, a wrong car may slip in), see engine/detection_style.py.
+LOOSENESS = 1.0
+
+
+def set_looseness(value: float) -> float:
+    global LOOSENESS
+    LOOSENESS = max(0.5, min(2.5, float(value)))
+    return LOOSENESS
+
 TWO_WHEELERS = ("motorcycle", "bicycle")
 BIGGER = ("car", "bus", "truck", "jeepney", "pickup", "van")
 
@@ -69,7 +78,8 @@ def check(history, new_box, now: float, max_gap: float = MAX_GAP_S) -> str | Non
     w2, h2 = float(new_box[2]), float(new_box[3])
     if min(w1, h1, w2, h2) <= 0:
         return "size"
-    limit = SIZE_STEP + SIZE_PER_S * min(dt, MAX_GAP_S)
+    k = LOOSENESS
+    limit = 1.0 + (SIZE_STEP - 1.0) * k + SIZE_PER_S * min(dt, MAX_GAP_S)
     for before, after in ((w1, w2), (h1, h2)):
         if not (1.0 / limit <= after / before <= limit):
             return "size"
@@ -87,11 +97,11 @@ def check(history, new_box, now: float, max_gap: float = MAX_GAP_S) -> str | Non
     along = dx * hx + dy * hy                                    # + = further the way it was heading
     across = abs(-dx * hy + dy * hx)                             # sideways
     travel = speed * dt                                          # how far its own speed says it went
-    if along < -BACK_TOL * size:
+    if along < -BACK_TOL * k * size:
         return "behind"
-    if along > AHEAD_FACTOR * travel + AHEAD_SLACK * size:
+    if along > (1.0 + (AHEAD_FACTOR - 1.0) * k) * travel + AHEAD_SLACK * k * size:
         return "ahead"
-    if across > SIDE_TOL * narrow + SIDE_PER_TRAVEL * travel + SIDE_SLACK_PX:
+    if across > SIDE_TOL * k * narrow + SIDE_PER_TRAVEL * k * travel + SIDE_SLACK_PX:
         return "sideways"
     return None
 

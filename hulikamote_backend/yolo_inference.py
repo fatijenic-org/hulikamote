@@ -147,6 +147,10 @@ PEOPLE_NEAR_VEHICLES = 6
 HEAVY_EVERY = max(1, int(os.environ.get("HK_HEAVY_EVERY", "2")))
 PEOPLE_NEAR_CONFIDENCE = 0.20
 PEOPLE_NEAR_BIKE_CONFIDENCE = 0.15
+# The COCO model in the people search also says whether the vehicle of the cut is a bus or a truck. The traffic model often calls a jeepney
+# seen from behind (and even a box truck) a "tricycle"; the Passenger outside rule then took its back-step riders for seated passengers.
+BIG_CARRIER_CONFIDENCE = 0.30
+BIG_CARRIER_OVERLAP = 0.5     # IoU of the COCO bus / truck box with the vehicle box
 PEOPLE_HELPER_CONFIDENCE = 0.15
 # A vehicle that is tracked already stays on the screen down to this score (the start cutoffs above stay as they are): the live "keep" slider.
 # 0 = off (every box needs its start cutoff on every picture). Changed while running with set_keep_conf().
@@ -188,6 +192,18 @@ def vehicle_label(d) -> str:
     kind = d.cls.upper() if d.cls in VEHICLE_CLASSES else "VEHICLE"
     plate = getattr(d, "plate_text", None)
     return f"{plate} - {kind}" if plate else kind
+
+
+VEHICLE_CLASSES = ("car", "bus", "truck", "pickup", "jeepney", "van", "tricycle")
+
+
+def set_vehicle_start_conf(value) -> float:
+    """The score a car, bus, truck ... needs to start counting (0.2 to 0.9). Motorcycles keep their own, lower cutoff and people keep the
+    normal one. Returns the value in use. The detector picks the change up on its next picture."""
+    value = max(0.2, min(0.9, float(value)))
+    for name in VEHICLE_CLASSES:
+        CLASS_CONFIDENCE[name] = value
+    return value
 
 
 def set_keep_conf(value) -> float:
@@ -240,10 +256,11 @@ def draw_specs(out: np.ndarray, specs: list[dict]) -> None:
 
 
 class YoloDetection:
-    __slots__ = ("cls", "confidence", "bbox", "violation_type", "track_id", "is_violator", "assigned_user_id", "assigned_user_name", "plate_text", "plate_bbox", "marks", "on_bike")
+    __slots__ = ("cls", "confidence", "bbox", "violation_type", "track_id", "is_violator", "assigned_user_id", "assigned_user_name", "plate_text", "plate_bbox", "marks", "on_bike", "big_carrier")
 
     def __init__(self, cls: str, confidence: float, bbox: list[int], violation_type: str, track_id: int = -1, is_violator: bool = False):
         self.on_bike = False                  # a person the people search saw ON a motorcycle or bicycle (see YoloInference.people_near): never a passenger outside
+        self.big_carrier = False              # a vehicle the COCO model in the people search sees as a bus or truck (a jeepney the traffic model calls "tricycle")
         self.cls = cls
         self.confidence = confidence
         self.bbox = bbox  # [x, y, w, h] in original image coords
@@ -366,6 +383,8 @@ class YoloInference:
             if self._people_session is not None:
                 all_boxes, all_scores, ids = self._helper_decode(frame[y0:y1, x0:x1], x0, y0)
                 bikes.extend(b for b, i, s in zip(all_boxes, ids, all_scores) if i in (1, 3) and s >= PEOPLE_NEAR_BIKE_CONFIDENCE)
+                v.big_carrier = any(i in (5, 7) and s >= BIG_CARRIER_CONFIDENCE and _iou_xywh(v.bbox, [b[0], b[1], b[2] - b[0], b[3] - b[1]]) >= BIG_CARRIER_OVERLAP
+                                    for b, i, s in zip(all_boxes, ids, all_scores))
                 people = ids == 0
                 boxes, scores = all_boxes[people], all_scores[people]
             else:
@@ -391,7 +410,7 @@ class YoloInference:
 
     def _helper_decode(self, img: np.ndarray, x0: int = 0, y0: int = 0):
         """What the COCO model sees on one image (a crop moved back into the frame by x0, y0): boxes (x1y1x2y2), scores and COCO class ids,
-        for the people (0), bicycles (1) and motorcycles (3) above PEOPLE_HELPER_CONFIDENCE."""
+        for the people (0), bicycles (1), motorcycles (3), buses (5) and trucks (7) above PEOPLE_HELPER_CONFIDENCE."""
         h, w = img.shape[:2]
         blob, sx, sy, pad_x, pad_y = self.preprocess(img)
         preds = self._people_session.run(None, {self._people_input: blob})[0][0]
@@ -403,7 +422,7 @@ class YoloInference:
         scores = preds[:, 4:]
         ids = scores.argmax(axis=1)
         best = scores[np.arange(len(ids)), ids]
-        keep = np.isin(ids, (0, 1, 3)) & (best >= PEOPLE_HELPER_CONFIDENCE)
+        keep = np.isin(ids, (0, 1, 3, 5, 7)) & (best >= PEOPLE_HELPER_CONFIDENCE)
         if not keep.any():
             return empty
         cx, cy, bw, bh = preds[keep, 0], preds[keep, 1], preds[keep, 2], preds[keep, 3]
@@ -772,7 +791,20 @@ class YoloInference:
         """Save a JPEG snapshot under snapshots_dir. Returns the path relative to
         the "snapshots" mount root, so subfolders (e.g. evidence/) resolve correctly.
         `prefix` starts the file name (e.g. "detail_helmet_": the close-ups the apps recognise by it)."""
-        snapshots_dir.mkdir(parents=True, exist_ok=True)
+        import snapshot_location
+
+        def _local_twin(folder: Path) -> Path:
+            """The same sub-folder on this PC: where a photo goes when the chosen drive stops answering (never lose the photo)."""
+            try:
+                return snapshot_location.LOCAL_ROOT / folder.relative_to(snapshot_location.root())
+            except ValueError:
+                return folder
+
+        try:
+            snapshots_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            snapshots_dir = _local_twin(snapshots_dir)
+            snapshots_dir.mkdir(parents=True, exist_ok=True)
         # Millisecond names collide when several images are saved in the same instant
         # (evidence photo + crops): add a counter instead of overwriting.
         stamp = int(time.time() * 1000)
@@ -782,12 +814,24 @@ class YoloInference:
             filename = f"{prefix}{stamp}_{n}.jpg"
             n += 1
         path = snapshots_dir / filename
-        cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        snapshots_root = Path(__file__).parent / "snapshots"
+        saved = False
         try:
-            rel = path.relative_to(snapshots_root)
+            saved = bool(cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 85]))
+        except OSError:
+            pass
+        if not saved:                                   # a drive that dropped answers with False, not an error
+            twin = _local_twin(snapshots_dir)
+            if twin != snapshots_dir:
+                twin.mkdir(parents=True, exist_ok=True)
+                path = twin / filename
+                cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        try:
+            rel = path.relative_to(snapshot_location.root())
         except ValueError:
-            rel = Path(filename)
+            try:
+                rel = path.relative_to(snapshot_location.LOCAL_ROOT)     # a photo kept on this PC while the chosen drive was away
+            except ValueError:
+                rel = Path(filename)
         return f"snapshots/{rel.as_posix()}"
 
 
@@ -814,6 +858,15 @@ def _covers(a: list, b: list) -> bool:
         return False
     smaller = min(a[2] * a[3], b[2] * b[3])
     return inter / (a[2] * a[3] + b[2] * b[3] - inter) >= 0.4 or (smaller > 0 and inter / smaller >= 0.7)
+
+
+def _iou_xywh(a: list, b: list) -> float:
+    """Overlap (intersection over union) of two [x, y, w, h] boxes."""
+    ix = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / union if union > 0 else 0.0
 
 
 def _on_bike(person: list, bike: list) -> bool:

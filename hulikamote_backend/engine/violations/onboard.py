@@ -68,12 +68,15 @@ def _share_inside(outer: list, person: list) -> float:
     return ix * iy / (pw * ph)
 
 
-def claimed_by_small_vehicles(detections: list, people: list) -> set:
+def claimed_by_small_vehicles(detections: list, people: list, big: set = frozenset()) -> set:
     """ids of the person boxes that ride a motorcycle, or sit in a tricycle or car (never someone riding outside a
-    bus / jeepney / truck): motorcycle and tricycle riders by rider_boxes, and anyone mostly inside a car / tricycle."""
+    bus / jeepney / truck): motorcycle and tricycle riders by rider_boxes, and anyone mostly inside a car / tricycle.
+    `big` = ids of detections labelled car / tricycle that are really a jeepney, bus or truck (see passenger_outside): they claim nobody."""
     boxes = [p.bbox for p in people]
     claimed = set()
     for det in detections:
+        if id(det) in big:
+            continue
         if det.cls in ("motorcycle", "tricycle"):
             claimed |= {id(box) for box in rider_boxes(det.bbox, boxes)}
         if det.cls in ("car", "tricycle"):
@@ -155,15 +158,22 @@ def outside_position(vehicle: list, person: list, head: tuple | None = None, roo
     if pw <= 0 or ph <= 0 or vw <= 0 or vh <= 0 or ph < ROOF_MIN_SHARE * vh:
         return None
     foot_x, foot_y = px + pw / 2, py + ph
-    if roof and vx <= foot_x <= vx + vw and vy - 0.1 * vh <= foot_y <= vy + 0.35 * vh and py <= vy + 0.05 * ph:
+    # Driving TOWARD the camera, a rider behind the vehicle shows over its roof too: with the bike seen, the person's box reaches well down
+    # into the vehicle's box. A passenger on the back step / the roof shows only above the roof edge, so the band is narrow there.
+    roof_band = ROOF_BAND_TOWARD if head is not None and head[1] >= REAR_VIEW_HEAD else ROOF_BAND
+    if roof and vx <= foot_x <= vx + vw and vy - 0.1 * vh <= foot_y <= vy + roof_band * vh and py <= vy + 0.05 * ph:
         return "roof"                   # also the passenger on the far back step of a jeepney that drives toward the camera: only the upper body shows over the roof
     if ph < 0.2 * vh:
         return None
     if head is not None and ph >= REAR_TALL * vh and vx - 0.1 * vw <= foot_x <= vx + 1.1 * vw and vy + REAR_FEET * vh <= foot_y <= vy + 1.08 * vh:
-        half = abs(head[0]) * vw / 2 + abs(head[1]) * vh / 2
-        along = ((px + pw / 2 - (vx + vw / 2)) * head[0] + (py + ph / 2 - (vy + vh / 2)) * head[1]) / half if half > 0 else 0.0
-        if along <= -0.1:
-            return "rear"
+        if head[1] <= -REAR_VIEW_HEAD:
+            return "rear"               # driving AWAY from the camera: the back is the face we see, the whole box is "the back"
+        if abs(head[1]) < REAR_VIEW_HEAD:      # driving across the picture: the back step is the trailing end along the travel
+            half = abs(head[0]) * vw / 2 + abs(head[1]) * vh / 2
+            along = ((px + pw / 2 - (vx + vw / 2)) * head[0] + (py + ph / 2 - (vy + vh / 2)) * head[1]) / half if half > 0 else 0.0
+            if along <= -0.1:
+                return "rear"
+        # driving TOWARD the camera: the back step is hidden; feet at the bottom edge are in front of the vehicle, not on it
     if _share_inside(vehicle, person) >= INSIDE_SHARE:
         return None
     inside = max(0.0, min(px + pw, vx + vw) - max(px, vx)) / pw
@@ -175,6 +185,9 @@ def outside_position(vehicle: list, person: list, head: tuple | None = None, roo
 ROOF_MIN_SHARE = 0.08      # the smallest person box (share of the vehicle's height) that can be on the roof or the far back step
 REAR_TALL = 0.5           # a person standing on the back step is at least this tall (share of the vehicle's height)
 REAR_FEET = 0.80          # ... with the feet in the bottom 18% of the vehicle's box
+ROOF_BAND = 0.35          # "on the roof": the feet in the top 35% of the vehicle's box ...
+ROOF_BAND_TOWARD = 0.15   # ... or the top 15% when the vehicle drives toward the camera (see outside_position)
+REAR_VIEW_HEAD = 0.6      # |vertical part| of the travel direction above which the vehicle drives away from / toward the camera
 
 
 # ─── who sits where, without person track numbers ────────────────────────────
@@ -185,6 +198,8 @@ REAR_FEET = 0.80          # ... with the feet in the bottom 18% of the vehicle's
 SEEN_S = 1.6              # how far back the looks are kept
 ATTACH_TOL = 0.05         # the same place: within this share of the vehicle's size, from the look before
 ATTACH_MIN_S = 0.4        # ... seen at that place at least this long ago
+ATTACH_MIN_S_TOWARD = 1.0 # ... or this long for "on the roof" of a vehicle driving TOWARD the camera: a rider following it shows over its roof
+                          # too, but slides 0.08-0.15 of the vehicle's size a second along it; a passenger stays within 0.03 (measured on real clips)
 ATTACH_MIN_LOOKS = 2      # ... on at least this many earlier looks
 ATTACH_TRAVEL = 0.2       # the vehicle moved at least this share of its size since then (a pedestrian standing by it is left behind)
 HITS_NEEDED = 6           # looks with a passenger outside ...  (a rider that follows a vehicle closely can fake a few looks, not six)
@@ -210,8 +225,8 @@ def place_on(vehicle: list, person: list) -> tuple[float, float]:
     return ((px + pw / 2 - (vx + vw / 2)) / size, (py + ph - (vy + vh / 2)) / size)
 
 
-def attached_here(memory: dict, t: float, vehicle: list, place: tuple[float, float]) -> bool:
-    """True when somebody was already seen at this place on the vehicle (see ATTACH_*) while the vehicle drove on."""
+def attached_here(memory: dict, t: float, vehicle: list, place: tuple[float, float], min_age: float = ATTACH_MIN_S) -> bool:
+    """True when somebody was already seen at this place on the vehicle (see ATTACH_*) at least `min_age` seconds ago while the vehicle drove on."""
     vx, vy, vw, vh = vehicle
     size = max(vw, vh, 1)
     cx, cy = vx + vw / 2, vy + vh / 2
@@ -223,7 +238,7 @@ def attached_here(memory: dict, t: float, vehicle: list, place: tuple[float, flo
     if len(matched) < ATTACH_MIN_LOOKS:
         return False
     age, scx, scy = max(matched)
-    return age >= ATTACH_MIN_S and math.hypot(cx - scx, cy - scy) / size >= ATTACH_TRAVEL
+    return age >= min_age and math.hypot(cx - scx, cy - scy) / size >= ATTACH_TRAVEL
 
 
 RIDER_TOL = 0.08          # somebody seen on a bike at this place on the vehicle (within this share of its size) is a rider ...

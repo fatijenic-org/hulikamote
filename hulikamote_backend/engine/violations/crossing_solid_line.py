@@ -38,6 +38,29 @@ from engine.violations.geometry import point_in_polygon
 from engine.violations.line_watch import DEFAULT_MIN_OVERLAP, LineWatch
 
 
+def merge_marked_lines(cfg: dict, markings) -> dict:
+    """`cfg` (the rule's wizard settings) with the solid lines of the Road step added to its `rois`: the line a vehicle must not cross can be
+    drawn in the rule's own Rules step OR marked in the Road step, and both count. A marking that is already in `rois` (it was pulled there by
+    the dashboard, id in `marking`, or the same line) is not added twice. Returns a new dict; `cfg` is not changed."""
+    rois = list(cfg.get("rois") or [])
+    have_ids = {z.get("marking") for z in rois if isinstance(z, dict) and z.get("marking")}
+    have_lines = [[(round(p[0]), round(p[1])) for p in (z.get("line") or z.get("ui_vector") or [])] for z in rois if isinstance(z, dict)]
+    for m in markings or []:
+        if not isinstance(m, dict) or m.get("kind") != "solid_line":
+            continue
+        line = m.get("line") or m.get("polygon") or []
+        if len(line) < 2 or m.get("id") in have_ids:
+            continue
+        key = [(round(p[0]), round(p[1])) for p in line]
+        if key in have_lines:
+            continue
+        zone = {"line": [[p[0], p[1]] for p in line], "marking": m.get("id")}
+        if m.get("paint"):
+            zone["look"] = {"style": m.get("style"), "width": m.get("line_width"), "wear": m.get("wear"), "taper": m.get("taper"), "realistic": m.get("realistic", True)}
+        rois.append(zone)
+    return {**cfg, "rois": rois}
+
+
 class CrossingSolidLine(Violation):
     key = "crossing_solid_line"
     zone_key = "solid_line_zones"
