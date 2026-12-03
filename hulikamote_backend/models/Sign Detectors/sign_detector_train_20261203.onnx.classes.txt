@@ -1,0 +1,10 @@
+bus_only
+puv_only
+motorcycle_only
+bicycle_only
+no_motorcycles
+no_trucks
+no_tricycles
+no_left_turn
+no_right_turn
+no_u_turn

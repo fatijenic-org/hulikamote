@@ -61,7 +61,9 @@ def method() -> str:
 
 def find_with_model(bgr: np.ndarray, session) -> list[dict]:
     """The YOLO pose model: [box 4, score 1, 4 corners x 3] per candidate, letterboxed RGB input."""
-    blob, scale, px, py = letterbox(bgr, MODEL_SIZE)
+    shape = session.get_inputs()[0].shape
+    size = shape[2] if isinstance(shape[2], int) else MODEL_SIZE          # the size the model was exported at
+    blob, scale, px, py = letterbox(bgr, size)
     out = session.run(None, {session.get_inputs()[0].name: blob})[0][0]      # (5 + 12, N)
     out = out.T
     keep = out[:, 4] >= MODEL_CONF

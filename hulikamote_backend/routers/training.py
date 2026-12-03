@@ -31,7 +31,7 @@ TRAINING_TASKS = {}
 sys.path.insert(0, str(SCRIPTS_DIR))
 import run_state  # noqa: E402
 
-YOLO_MODELS = ("helmet_specialist", "plate_specialist", "cabin_specialist", "primary_anchor", "sign_detector")
+YOLO_MODELS = ("helmet_specialist", "plate_specialist", "cabin_specialist", "primary_anchor", "sign_detector", "mirror_specialist")
 
 
 def _check_yolo_model(model: str) -> None:
@@ -479,6 +479,8 @@ STUDIO_MODELS = [
      "purpose": "Seatbelt and phone checks on car windshields.", "min_images": 300},
     {"key": "sign_detector", "name": "Road Sign Detector", "kind": "yolo",
      "purpose": "Finds road signs (lane signs, no trucks, no tricycles) on the setup picture, so the Live setup can propose them.", "min_images": 300},
+    {"key": "mirror_specialist", "name": "Side Mirror Detector", "kind": "yolo",
+     "purpose": "Finds the side mirrors of a motorcycle, so Missing Side Mirror can count them.", "min_images": 300},
     {"key": "primary_anchor", "name": "Primary Vehicle Detector", "kind": "yolo",
      "purpose": "Finds every vehicle on screen (the main detector).", "min_images": 500},
     {"key": "plate_ocr", "name": "Plate Reader (OCR)", "kind": "ocr",
@@ -550,7 +552,8 @@ async def get_training_report(model_name: str, run: str | None = None):
         "plate_specialist": {"category": "Plate Models", "purpose": "Sub-cropping and detecting license plates on vehicles."},
         "helmet_specialist": {"category": "Helmet Detectors", "purpose": "Analyzing motorcycle crops to detect rider helmets."},
         "cabin_specialist": {"category": "Cabin Detectors", "purpose": "Analyzing car windshields for seatbelts and phones."},
-        "sign_detector": {"category": "Sign Detectors", "purpose": "Finding road signs on the Live setup picture."}
+        "sign_detector": {"category": "Sign Detectors", "purpose": "Finding road signs on the Live setup picture."},
+        "mirror_specialist": {"category": "Mirror Detectors", "purpose": "Finding the side mirrors of a motorcycle."}
     }
     
     runs_dir = TRAINING_LAB_DIR / "runs" / model_name

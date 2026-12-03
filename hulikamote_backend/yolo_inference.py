@@ -825,6 +825,7 @@ class YoloInference:
                 twin.mkdir(parents=True, exist_ok=True)
                 path = twin / filename
                 cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        snapshot_location.file_into_run(path)          # also into the folder of this monitoring run (a hard link: no extra room)
         try:
             rel = path.relative_to(snapshot_location.root())
         except ValueError:

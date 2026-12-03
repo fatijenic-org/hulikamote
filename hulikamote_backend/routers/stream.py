@@ -1300,6 +1300,12 @@ async def _real_loop(websocket: WebSocket, start_s: float = 0.0):
         _threading.Thread(target=_read_video_clock, daemon=True, name="video-clock").start()
     control_task = None
     run_syncer = None
+    import snapshot_location
+    try:
+        _run_label = parse_source(str(VIDEO_SOURCE)).label
+    except (ValueError, TypeError):
+        _run_label = "camera"
+    snapshot_location.begin_run(_run_label)                        # one photo folder per monitoring (snapshots/runs/)
     if playout is not None and not continuous:
         run = live_run.start()
         if run is not None:
@@ -1712,6 +1718,8 @@ async def _real_loop(websocket: WebSocket, start_s: float = 0.0):
             await run_syncer.stop()
         if run is not None:
             run.close({"source": str(mask_url(str(VIDEO_SOURCE)))})
+        import snapshot_location
+        snapshot_location.end_run()
         _playout_info.clear()
         source.stop()
         if _active_source is source:

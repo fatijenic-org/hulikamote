@@ -81,6 +81,43 @@ def reset_providers() -> None:
     log.info("[ORT] Providers reset to auto-detected default: %s", _CURRENT_PROVIDERS)
 
 
+# Half precision (fp16): tools/make_fp16.py writes "<model>.fp16.onnx" next to a model (same weights, half-size numbers). On the GPU it runs
+# about 1.5-2x faster (the RTX cards' tensor cores) with boxes that differ only in the last digits. It is used only on the GPU, only when the copy
+# exists; HK_FP16=0 turns it off. Measured 2026-12-03 on 36 real frames: detection 173 -> 119 ms and 416 -> 277 ms, 384 vs 383 boxes. Inputs / outputs stay float32 for the caller: _CastSession converts at the door.
+FP16 = os.environ.get("HK_FP16", "1") != "0"
+
+
+def _fp16_twin(model_path, providers):
+    from pathlib import Path
+    if not FP16 or not any((p[0] if isinstance(p, tuple) else p) == "CUDAExecutionProvider" for p in providers):
+        return None
+    p = Path(model_path)
+    twin = p.with_name(p.stem + ".fp16.onnx")
+    if p.name.endswith(".fp16.onnx") or not twin.exists() or twin.stat().st_mtime < p.stat().st_mtime:
+        return None                       # no copy, or a copy older than the model (the model was replaced): use the model itself
+    return twin
+
+
+class _CastSession:
+    """An InferenceSession of an fp16 model that takes and gives float32 like the normal model, so no caller changes."""
+
+    def __init__(self, session):
+        self._s = session
+        self._half_in = {i.name for i in session.get_inputs() if i.type == "tensor(float16)"}
+
+    def run(self, output_names, feed, *args, **kwargs):
+        import numpy as np
+        feed = {k: (v.astype(np.float16) if k in self._half_in and v.dtype != np.float16 else v) for k, v in feed.items()}
+        out = self._s.run(output_names, feed, *args, **kwargs)
+        return [o.astype(np.float32) if getattr(o, "dtype", None) == np.float16 else o for o in out]
+
+    def get_inputs(self):
+        return self._s.get_inputs()
+
+    def __getattr__(self, name):
+        return getattr(self._s, name)
+
+
 def make_session(
     model_path: str,
     providers: Optional[Sequence] = None,
@@ -99,6 +136,15 @@ def make_session(
     """
     target_providers = list(providers) if providers is not None else list(_CURRENT_PROVIDERS)
     log.debug("[ORT] Loading %s with providers=%s", model_path, target_providers)
+
+    half = _fp16_twin(model_path, target_providers)
+    if half is not None:
+        try:
+            session = _CastSession(ort.InferenceSession(str(half), providers=target_providers, **session_options))
+            log.info("[ORT] Using the half-precision copy %s", half.name)
+            return session
+        except Exception as exc:
+            log.warning("[ORT] Half-precision copy %s failed (%s); the normal model is used", half.name, exc)
 
     try:
         return ort.InferenceSession(model_path, providers=target_providers, **session_options)

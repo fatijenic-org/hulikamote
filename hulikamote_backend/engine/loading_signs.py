@@ -43,7 +43,9 @@ def usable_signs(raw) -> list[dict]:
         if isinstance(s.get("road"), str):
             sign["road"] = s["road"]                  # the road marking the sign applies to: that road is the zone, wherever the sign stands
         if isinstance(s.get("kind"), str):
-            sign["kind"] = s["kind"]                  # what the sign stands for (illegal parking: see engine/parking_reasons.py)
+            sign["kind"] = s["kind"]
+        if s.get("facing") in ("front", "back"):
+            sign["facing"] = s["facing"]              # how the sign shows to the camera (front: read by traffic driving away)                  # what the sign stands for (illegal parking: see engine/parking_reasons.py)
         for key in LOOK_KEYS:
             if key in s:
                 sign[key] = s[key]

@@ -236,3 +236,52 @@ def resume_move() -> dict:
     if not info or move_progress().get("state") != "stopped":
         raise ValueError("There is no stopped move to continue.")
     return start_move(Path(info["src"]).parent, Path(info["dst"]).parent)
+
+
+# ─── One folder per monitoring run ──────────────────────────────────────────────────────────────────────────────────────────
+# Every photo is still saved in evidence/ (all screens find it there). While the Live Monitor runs, each photo ALSO gets a second name in
+# runs/<date time> <source>/ : a hard link, the same file on the disk, so it takes no extra room. Deleting it in one place leaves the other.
+# A restart of the same source within RUN_REJOIN_S (Apply, Refresh, a short drop) goes on in the same folder.
+RUN_REJOIN_S = 180.0
+_run: dict = {"folder": None, "label": "", "ended": 0.0}
+
+
+def _safe_name(text: str) -> str:
+    keep = "".join(c if c.isalnum() or c in " -_." else "_" for c in str(text or "").strip())
+    return " ".join(keep.split())[:60] or "camera"
+
+
+def begin_run(label: str) -> Path | None:
+    """Start (or go on with) the folder of this monitoring run. Returns it, or None when it cannot be made (photos still save normally)."""
+    name = _safe_name(label)
+    folder = _run["folder"]
+    if folder is not None and _run["label"] == name and time.time() - _run["ended"] <= RUN_REJOIN_S:
+        _run["ended"] = float("inf")                                    # running again
+        return folder
+    folder = ACTIVE_ROOT / "runs" / f"{time.strftime('%Y-%m-%d %H%M%S')} {name}"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        _run.update(folder=None, label="", ended=0.0)
+        return None
+    _run.update(folder=folder, label=name, ended=float("inf"))
+    return folder
+
+
+def end_run() -> None:
+    """The monitoring stopped: a restart of the same source soon after goes on in the same folder."""
+    if _run["folder"] is not None:
+        _run["ended"] = time.time()
+
+
+def file_into_run(photo: Path) -> None:
+    """Give a saved evidence photo its second name in the current run's folder (only while a run is on; never raises)."""
+    folder = _run["folder"]
+    if folder is None or _run["ended"] != float("inf"):
+        return
+    try:
+        if photo.parent.name != "evidence":                             # only evidence photos (not road pictures, references ...)
+            return
+        os.link(photo, folder / photo.name)
+    except (OSError, ValueError):
+        pass                                                            # another drive, a file system without links: the photo is still in evidence/

@@ -48,6 +48,14 @@ class StoppedInZone(Violation):
         classes = zone.get("classes")
         return not classes or (ledger.vclass != "unknown" and ledger.vclass in classes)
 
+    @staticmethod
+    def _inside(zone, x, y) -> bool:
+        """Inside the zone; a road a sign was put on (box_signs `sign_reach`) counts only near the sign (its `near_area`)."""
+        if not point_in_polygon(x, y, zone["polygon"]):
+            return False
+        near = zone.get("near_area")
+        return not near or point_in_polygon(x, y, near)
+
     def evaluate(self, mgr, track_id, zones):
         """Each zone: {"polygon": [...], "time_limit": seconds, "classes": [...] (optional)}."""
         if track_id not in mgr.ledgers or not zones:
@@ -56,7 +64,7 @@ class StoppedInZone(Violation):
         if len(ledger.history) < self.MIN_UPDATES:
             return False
         cx, cy = ledger.history[-1][1], ledger.history[-1][2]
-        zone = next((z for z in zones if point_in_polygon(cx, cy, z["polygon"]) and self._judged(ledger, z)), None)
+        zone = next((z for z in zones if self._inside(z, cx, cy) and self._judged(ledger, z)), None)
         limit = (zone or {}).get("time_limit") or self.default_limit_s
         flowing = True
         if zone is not None and zone.get("whole_frame") and self.needs_flow and ledger.get_speed() < STOP_SPEED:
