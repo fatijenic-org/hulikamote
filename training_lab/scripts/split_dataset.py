@@ -81,7 +81,7 @@ def split(model_name: str, ratio: float, seed: int):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True,
-                        choices=["primary_anchor", "helmet_specialist", "plate_specialist", "cabin_specialist"])
+                        choices=["primary_anchor", "helmet_specialist", "plate_specialist", "cabin_specialist", "sign_detector"])
     parser.add_argument("--ratio", type=float, default=0.8,
                         help="Train/val split ratio (default: 0.8 = 80%% train)")
     parser.add_argument("--seed", type=int, default=42)

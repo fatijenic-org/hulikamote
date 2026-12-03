@@ -35,7 +35,7 @@ if str(LAB) not in sys.path:
 from data_tools import common, curate, decisions           # noqa: E402
 from data_tools.common import IMAGE_EXT, SPLITS, group_key, read_yolo, source_of, write_yolo   # noqa: E402
 
-API_VERSION = 2        # 2 = quick box review: add a class, decide boxes, suggestions, the decisions journal
+API_VERSION = 3        # 2 = quick box review: add a class, decide boxes, suggestions, the decisions journal; 3 = where datasets are stored (laptop / drive)
 CACHE = LAB / "dataset_viewer_cache"
 MANIFEST = LAB / "configs" / "datasets_manifest.yaml"
 HARVEST_PREFIX = curate.PROTECTED_PREFIX                   # "harvest__"
@@ -1183,6 +1183,46 @@ class ViewerApp:
                 boxes[i] = (cls, *boxes[i][1:])
             before = path.read_text(encoding="utf-8", errors="replace")
             write_yolo(path, boxes)
+            after = path.read_text(encoding="utf-8")
+            self.index(model).by_key[(split, name)].update(self._row_from_disk(model, split, name))
+            derive(self.index(model).by_key[(split, name)])
+            self._restamp(model)
+            act = self._log({"type": "box", "model": model, "split": split, "name": name, "before": before, "after": after})
+        return {"ok": True, "action": act["id"], "boxes": self.index(model).by_key[(split, name)]["b"]}
+
+    def set_boxes(self, model: str, split: str, name: str, boxes, confirm_harvest: bool = False) -> dict:
+        """Replace every box of one picture (the label editor draws, moves, resizes and deletes boxes, then sends the whole list).
+        Boxes are [class, cx, cy, w, h] in 0..1. One undo step, like edit_box."""
+        model = self.model(model)
+        split, name = self.split(split), safe_name(name)
+        nc = len(self.class_names(model))
+        if not isinstance(boxes, list) or len(boxes) > 500:
+            raise ViewerError("boxes must be a list (at most 500)")
+        clean = []
+        for b in boxes:
+            if not isinstance(b, list) or len(b) != 5:
+                raise ViewerError("each box is [class, cx, cy, w, h]")
+            c = b[0]
+            if not isinstance(c, int) or isinstance(c, bool) or not 0 <= c < nc:
+                raise ViewerError(f"class must be 0..{nc - 1}")
+            try:
+                cx, cy, w, h = (float(v) for v in b[1:])
+            except (TypeError, ValueError):
+                raise ViewerError("box numbers must be numbers") from None
+            x1, y1 = max(0.0, cx - w / 2), max(0.0, cy - h / 2)    # keep the box inside the picture
+            x2, y2 = min(1.0, cx + w / 2), min(1.0, cy + h / 2)
+            if x2 - x1 < 1e-3 or y2 - y1 < 1e-3:
+                continue                                         # a zero-size box is a slip of the mouse, not a label
+            clean.append((c, (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1))
+        with self._wlock:
+            row = self.index(model).by_key.get((split, name))
+            if row is None:
+                raise NotFound(f"{split}/{name} is not in {model}")
+            self._guard(model, [name], confirm_harvest)
+            path = self.path_of(model, split, Path(name).stem + ".txt", "labels")
+            before = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_yolo(path, clean)
             after = path.read_text(encoding="utf-8")
             self.index(model).by_key[(split, name)].update(self._row_from_disk(model, split, name))
             derive(self.index(model).by_key[(split, name)])

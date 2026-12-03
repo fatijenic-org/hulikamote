@@ -14,7 +14,8 @@ from engine import plate_ocr, plate_reread, plate_vote, specialists
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = BACKEND_DIR / "models"
-EVIDENCE_DIR = BACKEND_DIR / "snapshots" / "evidence"      # same folder as engine/pipeline.py EVIDENCE_DIR
+from snapshot_location import evidence_dir                 # same folder as engine/pipeline.py EVIDENCE_DIR (the worker reads the choice at its start)
+EVIDENCE_DIR = evidence_dir()
 
 _plate_sessions: dict = {}
 

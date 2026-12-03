@@ -190,6 +190,9 @@ def _safe_move(src: Path, dst: Path) -> None:
     src.unlink()
 
 
+HARVEST_SOURCE = "harvest"     # file names "harvest__<picture>": the Datasets tab shows them as their own source
+
+
 class Exporter:
     """Writes finished pictures as a clean dataset under <dest>/<model>/, one picture at a time, and moves them there.
 
@@ -225,9 +228,10 @@ class Exporter:
                        "duplicates": 0, "unreadable": 0, "missing": 0, "failed": 0, "moved": self.move, "per_class": {},
                        "blurred_pictures": 0, "blurred_regions": 0, "dest": str(self.out)}
         self._lock = threading.Lock()
-        (self.out / "data.yaml").write_text(yaml.safe_dump(
-            {"path": ".", "train": "images/train", "val": "images/val", "nc": len(self.names),
-             "names": {i: n for i, n in enumerate(self.names)}}, sort_keys=False), encoding="utf-8")
+        if not (self.out / "data.yaml").exists():          # a real dataset keeps its own data.yaml (test split, class list)
+            (self.out / "data.yaml").write_text(yaml.safe_dump(
+                {"path": ".", "train": "images/train", "val": "images/val", "nc": len(self.names),
+                 "names": {i: n for i, n in enumerate(self.names)}}, sort_keys=False), encoding="utf-8")
 
     def add(self, item: Item) -> str:
         """Export one finished picture. Returns what happened: exported, duplicate, unreadable, missing or failed."""
@@ -253,7 +257,7 @@ class Exporter:
             r["duplicates"] += 1
             return "duplicate"
         split = pick_split(item.group_id, item.split_hint, self.val_share)
-        name = src.name
+        name = src.name if "__" in src.name else f"{HARVEST_SOURCE}__{src.name}"   # source tag: the Datasets tab counts it
         if (out / "images" / split / name).exists():
             name = f"{src.stem}_{item.id[:6]}{src.suffix.lower()}"
         target = out / "images" / split / name
@@ -301,7 +305,7 @@ class Exporter:
         """Write report.json with the totals so far and return them."""
         with self._lock:
             self.result["per_class"] = {self.names[c] if c < len(self.names) else str(c): n for c, n in sorted(self.per_class.items())}
-            (self.out / "report.json").write_text(json.dumps({**self.result, "when": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2),
+            (self.out / "labeller_report.json").write_text(json.dumps({**self.result, "when": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2),
                                                   encoding="utf-8")
             return dict(self.result)
 

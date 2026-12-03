@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../forensic/presentation/widgets/fx.dart';
 
-/// The four moments of a "Video file…" upload.
+/// The moments of a "Video file…" upload.
 enum UploadStage {
   sending, // the file is going to the backend (a progress bar that fills)
   preparing, // all bytes are there; the backend checks the video and loads the models (no number to show, only the time)
+  converting, // the backend turns a video it cannot read well (CCTV export, phone video) into a plain .mp4 first
   done, // the video is the live source
   failed,
 }
@@ -21,6 +22,8 @@ class UploadStatus {
     this.waited = Duration.zero,
     this.detail = '',
     this.error = '',
+    this.convertProgress,
+    this.reason = '',
   });
 
   final String name;
@@ -38,9 +41,22 @@ class UploadStatus {
   /// failed: why, in words.
   final String error;
 
+  /// converting: 0..1, or null when the backend cannot tell the video's length (the bar then only moves).
+  final double? convertProgress;
+
+  /// converting: why the video is converted, in words ("camera recorder format").
+  final String reason;
+
   double get fraction => total <= 0 ? 0 : (sent / total).clamp(0.0, 1.0);
 
-  bool get active => stage == UploadStage.sending || stage == UploadStage.preparing;
+  bool get active => stage == UploadStage.sending || stage == UploadStage.preparing || stage == UploadStage.converting;
+
+  /// The bar's value: a number while sending or converting with a known length, else null (a moving bar).
+  double? get barValue => switch (stage) {
+        UploadStage.sending => fraction,
+        UploadStage.converting => convertProgress,
+        _ => null,
+      };
 }
 
 /// "310 MB", "1.2 GB", "820 KB".
@@ -88,6 +104,7 @@ class UploadStatusCard extends StatelessWidget {
     final (IconData icon, Color color, String title) = switch (s.stage) {
       UploadStage.sending => (Icons.cloud_upload_outlined, Fx.accent, 'Uploading ${s.name}'),
       UploadStage.preparing => (Icons.hourglass_top, Fx.warning, 'Upload finished. Getting the video ready…'),
+      UploadStage.converting => (Icons.autorenew, Fx.accent, 'Converting ${s.name} so it plays'),
       UploadStage.done => (Icons.check_circle, Fx.success, '${s.name} is ready'),
       UploadStage.failed => (Icons.error_outline, Fx.danger, 'Upload failed'),
     };
@@ -109,7 +126,7 @@ class UploadStatusCard extends StatelessWidget {
             child: LinearProgressIndicator(
               key: const ValueKey('upload-bar'),
               minHeight: 6,
-              value: s.stage == UploadStage.sending ? s.fraction : null, // preparing: no number, so the bar only moves
+              value: s.barValue, // preparing (or a length nobody knows): no number, so the bar only moves
               color: color,
             ),
           ),
@@ -124,6 +141,8 @@ class UploadStatusCard extends StatelessWidget {
   List<Widget> _actions(UploadStatus s) => [
         if (s.stage == UploadStage.sending && onCancel != null)
           TextButton(key: const ValueKey('upload-cancel'), onPressed: onCancel, child: const Text('Cancel upload')),
+        if (s.stage == UploadStage.converting && onCancel != null)
+          TextButton(key: const ValueKey('convert-cancel'), onPressed: onCancel, child: const Text('Stop converting')),
         if (s.stage == UploadStage.failed && onRetry != null)
           TextButton(key: const ValueKey('upload-retry'), onPressed: onRetry, child: const Text('Try again')),
         if (!s.active && onDismiss != null)
@@ -146,7 +165,7 @@ class UploadStatusCard extends StatelessWidget {
             width: 110,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(key: const ValueKey('upload-bar'), minHeight: 4, value: s.stage == UploadStage.sending ? s.fraction : null, color: color),
+              child: LinearProgressIndicator(key: const ValueKey('upload-bar'), minHeight: 4, value: s.barValue, color: color),
             ),
           ),
         ],
@@ -167,6 +186,11 @@ class UploadStatusCard extends StatelessWidget {
         return '$percent%  ·  ${formatBytes(s.sent)} of ${formatBytes(s.total)}$speed$eta';
       case UploadStage.preparing:
         return 'The backend saves the file, checks it and loads the models. This can take up to a minute.  ·  ${formatSeconds(s.waited.inSeconds)} so far';
+      case UploadStage.converting:
+        final share = s.convertProgress;
+        final amount = share == null ? 'working' : '${(share * 100).floor()}%';
+        final why = s.reason.isEmpty ? '' : 'Reason: ${s.reason}  ·  ';
+        return '$why$amount  ·  done once, kept for next time';
       case UploadStage.done:
         final next = playing ? 'Now showing in the live view.' : 'Press Start monitoring to watch it.';
         return s.detail.isEmpty ? next : '${s.detail}  ·  $next';

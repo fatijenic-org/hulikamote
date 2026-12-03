@@ -32,6 +32,7 @@ CameraApi _camera(Map<String, dynamic> setup) => CameraApi(
   baseUrl: 'http://test',
   client: MockClient((req) async {
     if (req.url.path == '/settings/live/setup') return http.Response(jsonEncode(setup), 200);
+    if (req.url.path == '/settings/live/record') return http.Response(jsonEncode({'save': false, 'dir': '', 'default_dir': ''}), 200);   // "Save this run" is read and kept on Apply
     return http.Response('{"detail":"unexpected ${req.url.path}"}', 404);
   }),
 );
@@ -59,6 +60,7 @@ void main() {
           ),
         ),
       ),
+      size: const Size(1600, 1500),                     // the review page is long (it keeps the photo folder card too): the whole page fits
     );
     await tester.tap(find.text('open'));
     await tester.pump(const Duration(seconds: 1));      // the pushed page slides in

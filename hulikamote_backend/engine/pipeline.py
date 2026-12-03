@@ -20,7 +20,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from engine import marks, plate_vote, privacy
+from engine import crosswalk_overlay, marks, plate_vote, privacy
+from engine.crosswalk_finder import CrosswalkWatch
 from engine.flow_field import FlowField
 from engine.video_clock import OffsetClock, WallClock, start_from_text
 from engine.ledger import ActiveLedgerManager
@@ -30,6 +31,9 @@ from engine.track_continuity import last_run
 from engine.specialist_jobs import JOBS
 from engine.violations import ALL as ALL_VIOLATIONS, ZONE_POINT_FIELDS, ZONE_RULES, ZONE_VIOLATIONS
 from engine.violations.overloading import DEFAULT_MAX_RIDERS
+from engine.violations import REGISTRY as _VIOLATION_REGISTRY
+
+CROSSWALK_RULE = _VIOLATION_REGISTRY["pedestrian_lane"]
 
 log = logging.getLogger(__name__)
 
@@ -75,14 +79,15 @@ SPECIALIST_INTERVAL = 5
 
 # Where proof-timeline frames are written. Served statically via the
 # existing "/snapshots" mount in main.py (subfolders are included).
-EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "snapshots" / "evidence"
+from snapshot_location import evidence_dir      # this PC's own evidence folder, or the one the operator chose (snapshot_location.py)
+EVIDENCE_DIR = evidence_dir()
 
 # The rules marked `whole_frame` (engine/violations/*.py) need no drawing: when one is on and nothing is drawn for it, it gets one
 # implicit zone, the whole picture, built from its own wizard settings (Violation.whole_frame_zone)
 WHOLE_FRAME_ZONE_KEYS = tuple(v.zone_key for v in ZONE_VIOLATIONS if v.whole_frame)
 # The rules that judge a vehicle from the way it drove (one unbroken run of its path): the Live Monitor draws the light path line of a flagged
 # vehicle on its evidence photos, and a trail behind every vehicle while one of them is on (Layers: "Vehicle paths")
-PATH_RULES = frozenset({"crossing_solid_line", "illegal_turn", "swerving", "overtaking_on_right"})
+PATH_RULES = frozenset({"crossing_solid_line", "illegal_turn", "illegal_u_turn", "swerving", "overtaking_on_right"})
 
 
 # ─── Plate reading (its own process) ───────────────────────────────────────────
@@ -320,7 +325,41 @@ class DecoupledPipeline:
                     scaled[violation.zone_key] = [zone] if zone else []       # None: nothing to judge yet (the junction is not found)
         for violation in self._learned_in_use():
             scaled[violation.zone_key] = [self._scale_learned(z, frame_w, frame_h) for z in (self.learned_rois.get(violation.zone_key) or [])]
+        if self._crosswalks_detected():
+            # Pedestrian lane in detect mode: an overlay crosswalk is only painted into the picture (_paint_detect_only); the rule judges on
+            # the crosswalks the finder confirmed in the picture, next to the zones drawn by hand.
+            key = CROSSWALK_RULE.zone_key
+            cfg = (getattr(self, "violation_cfg", None) or {}).get(CROSSWALK_RULE.key) or {}
+            template = {"time_limit": float(cfg.get("time_limit", CROSSWALK_RULE.default_limit_s)),
+                        **CROSSWALK_RULE._zone_extra({"classes": cfg.get("banned_classes")})}
+            scaled[key] = [z for z in scaled.get(key, []) if not z.get("detect_only")] + self.crosswalk_watch.zones(frame_w, frame_h, template)
         return scaled
+
+    # ── crosswalks found in the picture (Pedestrian lane detect mode, engine/crosswalk_finder.py) ──
+
+    def _crosswalks_detected(self) -> bool:
+        """True when Pedestrian lane is on and its settings ask to find the crosswalks in the picture."""
+        active = getattr(getattr(self, "registry", None), "active_violations", None) or []
+        if CROSSWALK_RULE.key not in active:
+            return False
+        if not CROSSWALK_RULE.detects((getattr(self, "violation_cfg", None) or {}).get(CROSSWALK_RULE.key)):
+            return False
+        if getattr(self, "crosswalk_watch", None) is None:
+            self.crosswalk_watch = CrosswalkWatch()
+        return True
+
+    def _paint_detect_only(self, frame: np.ndarray) -> np.ndarray:
+        """A copy of `frame` with the overlay crosswalks of detect mode painted into it (under the vehicles of the last picture), so the
+        detector and the crosswalk finder see them like paint on the road."""
+        fh, fw = frame.shape[:2]
+        paint = [z for z in (getattr(self, "rois", None) or {}).get(CROSSWALK_RULE.zone_key, []) if z.get("detect_only") and z.get("overlay")]
+        if not paint:
+            return frame
+        out = frame.copy()
+        boxes = getattr(self, "_crosswalk_occluders", ())
+        for zone in paint:
+            crosswalk_overlay.draw(out, self._scale_polygon(zone["polygon"], fw, fh), zone["overlay"], zone.get("realistic", True), occluders=boxes)
+        return out
 
     # ── zones learned from the live picture ──────────────────────────────────
 
@@ -723,6 +762,11 @@ class DecoupledPipeline:
         from yolo_inference import get_inference
         t0 = time.perf_counter()
         fh, fw = frame.shape[:2]
+        if self._crosswalks_detected():                    # Pedestrian lane detect mode: paint the overlay in, then look for crosswalks
+            frame = self._paint_detect_only(frame)
+            t_cross = time.perf_counter()
+            self.crosswalk_watch.look(frame, timestamp if timestamp is not None else frame_count / 25.0)
+            TIMER.add("crosswalks", time.perf_counter() - t_cross)
         scaled_rois = self._get_scaled_rois(fw, fh)
         yolo = get_inference()
         found = yolo.infer(frame)
@@ -747,6 +791,7 @@ class DecoupledPipeline:
         frame, frame_count, timestamp, scaled_rois, detections = job.frame, job.frame_count, job.timestamp, job.scaled_rois, job.detections
         self._big_frame = getattr(job, "big", None)        # what _capture_evidence_frame cuts the sharp crops from
         fh, fw = frame.shape[:2]
+        self._crosswalk_occluders = [d.bbox for d in detections]     # the next painted overlay crosswalk goes under these
         with TIMER.time("history"):
             self.ledger_manager.update(detections, timestamp, frame)
 

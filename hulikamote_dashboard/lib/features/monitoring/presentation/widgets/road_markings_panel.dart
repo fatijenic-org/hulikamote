@@ -48,6 +48,8 @@ class _RoadMarkingsPanelState extends State<RoadMarkingsPanel> {
   Uint8List? _frame;
   Size? _size;                       // the picture's pixels: the editor works in them
   List<RoadArea> _areas = const [];
+  final List<List<RoadArea>> _history = [];   // what the markings were before each change: Undo goes back through it
+  DateTime _lastRemember = DateTime(2000);
   String? _error;
   bool _scanning = false;            // the walkthrough is on screen
   bool _starting = false;
@@ -92,6 +94,36 @@ class _RoadMarkingsPanelState extends State<RoadMarkingsPanel> {
   /// Back to the reference space, and on to the setup. A marking the finder found keeps its 'auto-' name; the others get plain numbers.
   void _emit() => widget.onChanged(_refAreas());
 
+  /// Keeps the markings as they are now, so Undo can bring them back. A drag changes them many times a second: with [burst] only the
+  /// first change of a quick series is kept.
+  void _remember({bool burst = false}) {
+    final now = DateTime.now();
+    if (burst && now.difference(_lastRemember) < const Duration(milliseconds: 700)) {
+      _lastRemember = now;
+      return;
+    }
+    _lastRemember = now;
+    _history.add(_areas);
+    if (_history.length > 60) _history.removeAt(0);
+  }
+
+  void _undo() {
+    if (_history.isEmpty) return;
+    setState(() => _areas = _history.removeLast());
+    _emit();
+  }
+
+  void _clearAll() {
+    if (_areas.isEmpty) return;
+    _remember();
+    setState(() {
+      _areas = const [];
+      _presetId = null;
+      _presetName = null;
+    });
+    _emit();
+  }
+
   List<RoadArea> _refAreas() {
     final size = _size;
     if (size == null) return const [];
@@ -134,6 +166,7 @@ class _RoadMarkingsPanelState extends State<RoadMarkingsPanel> {
     final size = _size;
     if (picked == null || !mounted || size == null) return;
     final fx = size.width / ZoneGeometry.refWidth, fy = size.height / ZoneGeometry.refHeight;
+    _remember();
     setState(() {
       _presetId = picked.id;
       _presetName = picked.name;
@@ -157,6 +190,7 @@ class _RoadMarkingsPanelState extends State<RoadMarkingsPanel> {
     );
     if (result == null || !mounted) return;
     final size = _size;
+    if (result.markings != null) _remember();
     setState(() {
       _presetId = result.loadedId;
       _presetName = result.loadedName;
@@ -190,6 +224,7 @@ class _RoadMarkingsPanelState extends State<RoadMarkingsPanel> {
     if (size == null) return;
     final fx = size.width / scanSize.width, fy = size.height / scanSize.height;
     var n = 0;
+    _remember();
     setState(() {
       _areas = [
         ..._areas.where((a) => !a.id.startsWith('auto-')),
@@ -262,6 +297,18 @@ class _RoadMarkingsPanelState extends State<RoadMarkingsPanel> {
           icon: const Icon(Icons.bookmarks_outlined, size: 18),
           label: const Text('Saved roads'),
         ),
+        IconButton.outlined(
+          key: const ValueKey('markings-undo'),
+          tooltip: 'Undo the last change (also after picking or finding a road)',
+          onPressed: _history.isEmpty ? null : _undo,
+          icon: const Icon(Icons.undo),
+        ),
+        IconButton.outlined(
+          key: const ValueKey('markings-clear'),
+          tooltip: 'Remove every marking',
+          onPressed: _areas.isEmpty ? null : _clearAll,
+          icon: const Icon(Icons.layers_clear_outlined),
+        ),
         Tooltip(
           message: 'Takes a few seconds of the video from this picture on, and reads the road from how vehicles move: crosswalks, lines, '
               'lanes, the road and its direction. It shows each step.',
@@ -274,6 +321,7 @@ class _RoadMarkingsPanelState extends State<RoadMarkingsPanel> {
         ),
       ],
       onChanged: (areas) {
+        _remember(burst: true);
         setState(() => _areas = areas);
         _emit();
       },

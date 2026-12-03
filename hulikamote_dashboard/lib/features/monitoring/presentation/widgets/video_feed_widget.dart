@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -41,7 +42,12 @@ class VideoFeedWidget extends StatefulWidget {
 
 class _VideoFeedWidgetState extends State<VideoFeedWidget> {
   StreamSubscription? _sub;
-  Uint8List? _frameBytes;
+  // The live picture. Decoded here, one at a time: Image.memory made a new cached image for EVERY frame, and when frames came
+  // faster than they decoded (HD / 4K pictures) the unfinished decodes piled up until the dashboard ran out of memory.
+  ui.Image? _frameImage;
+  Uint8List? _nextBytes;          // newest frame waiting to be decoded (older waiting frames are dropped)
+  bool _decoding = false;
+  static const int _maxDecodeWidth = 1920;   // bigger pictures are shrunk while decoding (4K = 4x less memory)
   List<Detection>? _detections;
   List<RoadZone> _roadZones = const [];
   FlowInfo? _flow;
@@ -147,6 +153,8 @@ class _VideoFeedWidgetState extends State<VideoFeedWidget> {
             }
           }
 
+          if (nextFrame != null) _queueDecode(nextFrame);
+
           if (mounted) {
             final now = DateTime.now();
             _frameTimestamps.add(now);
@@ -154,7 +162,6 @@ class _VideoFeedWidgetState extends State<VideoFeedWidget> {
 
             setState(() {
               _currentFps = _frameTimestamps.length.toDouble();
-              if (nextFrame != null) _frameBytes = nextFrame;
               final buf = data is Map ? data['buffer'] : null;
               _buffer = buf is Map ? Map<String, dynamic>.from(buf) : null;
               widget.onBuffer?.call(_buffer);
@@ -250,8 +257,50 @@ class _VideoFeedWidgetState extends State<VideoFeedWidget> {
     }
   }
 
+  /// Keep only the newest frame; decode it when the previous decode is done.
+  void _queueDecode(Uint8List bytes) {
+    _nextBytes = bytes;
+    if (!_decoding) _decodeLoop();
+  }
+
+  Future<void> _decodeLoop() async {
+    _decoding = true;
+    try {
+      while (_nextBytes != null && mounted) {
+        final bytes = _nextBytes!;
+        _nextBytes = null;
+        ui.Image image;
+        try {
+          final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+          final descriptor = await ui.ImageDescriptor.encoded(buffer);
+          final codec = await descriptor.instantiateCodec(
+            targetWidth: descriptor.width > _maxDecodeWidth ? _maxDecodeWidth : null,
+          );
+          image = (await codec.getNextFrame()).image;
+          codec.dispose();
+          descriptor.dispose();
+          buffer.dispose();
+        } catch (_) {
+          continue;                                // a broken frame: wait for the next one
+        }
+        if (!mounted) {
+          image.dispose();
+          break;
+        }
+        final old = _frameImage;
+        setState(() => _frameImage = image);
+        old?.dispose();
+      }
+    } finally {
+      _decoding = false;
+    }
+  }
+
   @override
   void dispose() {
+    _nextBytes = null;
+    _frameImage?.dispose();
+    _frameImage = null;
     for (final t in _waiting) {
       t.cancel();
     }
@@ -367,12 +416,11 @@ class _VideoFeedWidgetState extends State<VideoFeedWidget> {
                         controller: _videoController!,
                         fit: BoxFit.contain,
                       ))
-                    else if (_frameBytes != null)
-                    KeepColors(child: Image.memory(
-                      _frameBytes!,
+                    else if (_frameImage != null)
+                    KeepColors(child: RawImage(
+                      image: _frameImage,
                       fit: BoxFit.contain,
                       filterQuality: FilterQuality.low,
-                      gaplessPlayback: true,
                       isAntiAlias: false,
                     ))
                   else
@@ -414,6 +462,7 @@ class _VideoFeedWidgetState extends State<VideoFeedWidget> {
                   // The playback buffer: "Processing..." while it fills (also when it ran dry), and how late / how slow the picture is.
                   if (_buffer?['state'] == 'filling') const Positioned.fill(child: ProcessingScan(overPicture: true)),
                   if (_buffer?['state'] == 'playing') Positioned(top: 8, left: 8, child: _bufferChip(_buffer!)),
+                  if (_buffer?['state'] == 'playing' && _buffer?['pos_s'] is num) Positioned(top: 34, left: 8, child: _clockChip(_buffer!)),
 
                   // FPS Meter
                   Positioned(
@@ -449,6 +498,40 @@ class _VideoFeedWidgetState extends State<VideoFeedWidget> {
     return b != null && b['state'] == 'filling'
         ? ProcessingScan(picture: _previewBytes, pictureWidth: _previewW, pictureHeight: _previewH, boxes: _previewBoxes)
         : const Center(child: CircularProgressIndicator());
+  }
+
+  static String _mmss(double s) {
+    final t = s.round();
+    return '${t ~/ 60}:${(t % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// A video file: the time of day of the picture on screen (the video's own clock, from its metadata, or a typed time) and where it is
+  /// in the file. Without a clock only the position shows.
+  Widget _clockChip(Map<String, dynamic> b) {
+    final pos = (b['pos_s'] as num).toDouble();
+    final clock = b['clock'];
+    final start = clock is Map ? DateTime.tryParse('${clock['start']}') : null;
+    String text = 'Video position ${_mmss(pos)}';
+    String? source;
+    if (start != null) {
+      final t = start.add(Duration(milliseconds: (pos * 1000).round()));
+      String two(int n) => n.toString().padLeft(2, '0');
+      text = '${t.year}-${two(t.month)}-${two(t.day)}  ${two(t.hour)}:${two(t.minute)}:${two(t.second)}  ·  ${_mmss(pos)}';
+      source = '${clock['label'] ?? ''}'.trim();
+    }
+    return Tooltip(
+      message: start != null ? 'The time of the video, from ${source == null || source.isEmpty ? 'its metadata' : source}' : 'No time of day was found in this video',
+      child: Container(
+        key: const ValueKey('video-clock-chip'),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(4)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.schedule, size: 13, color: Colors.white70),
+          const SizedBox(width: 4),
+          Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12)),
+        ]),
+      ),
+    );
   }
 
   /// A live camera: how late the picture is. A video file: how much is ready, and "slow motion" when the backend is slower than the video.
@@ -607,6 +690,7 @@ class BoundingBoxPainter extends CustomPainter {
         paintRoadPath(canvas, [for (final p in zone.arrow) Offset(p[0] * scaleX, p[1] * scaleY)], colour, width: 5, head: 20);
       }
       if (!showRoadZones) continue;                          // hidden: no label either
+      if (zone.violation == 'road' && zone.flow != null) continue;   // incoming / outgoing sides: colour + arrow only, no label
       final labelPts = hasArea ? pts : linePts;
       final text = TextPainter(
         text: TextSpan(

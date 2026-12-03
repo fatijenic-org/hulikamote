@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import app as logic
+from data_tools import location
 from .app import API_VERSION, IndexNotReady, NeedsConfirm, NotFound, TrainingBusy, ViewerApp, ViewerError
 
 PAGE = Path(__file__).with_name("page.html")
@@ -139,6 +140,8 @@ def make_handler(viewer: ViewerApp, token: str, touch):
                                                          int(p.get("offset") or 0), int(p.get("limit") or 150)))
             if path == "/api/job":
                 return self._json(200, v.job(p.get("id", "")))
+            if path == "/api/location":
+                return self._json(200, {**location.show(), "job": location.job()})
             if path == "/api/progress":
                 return self._json(200, v.progress(v.model(p.get("dataset"))))
             if path == "/api/review":
@@ -232,6 +235,8 @@ def make_handler(viewer: ViewerApp, token: str, touch):
             if path == "/api/box":
                 return self._json(200, v.edit_box(ds, b.get("split"), b.get("name"), b.get("i"), b.get("cls"),
                                                   bool(b.get("remove")), ch))
+            if path == "/api/boxes":
+                return self._json(200, v.set_boxes(ds, b.get("split"), b.get("name"), b.get("boxes"), ch))
             if path == "/api/relabel/preview":
                 return self._json(200, v.preview_relabel(ds, b.get("items"), b.get("rule"), b.get("class_id")))
             if path == "/api/relabel":
@@ -261,6 +266,12 @@ def make_handler(viewer: ViewerApp, token: str, touch):
                 return self._json(200, v.refresh(ds))
             if path == "/api/clean":
                 return self._json(200, v.start_clean(ds))
+            if path == "/api/location/move":
+                to = b.get("to")
+                if to not in ("drive", "laptop"):
+                    raise ViewerError("to must be 'drive' or 'laptop'")
+                which = b.get("datasets")
+                return self._json(200, location.start(to, which if isinstance(which, list) else None))
             if path == "/api/clean/apply":
                 return self._json(200, v.apply_clean(ds, b.get("confirm") is True))
             self._json(404, {"error": "no such endpoint"})

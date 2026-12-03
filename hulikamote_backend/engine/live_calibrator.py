@@ -330,9 +330,8 @@ def marks_overlay(result: dict, colour_size: tuple[int, int], lines_are_rules: b
         if len(path) > 2:
             cv2.polylines(out, [path[:-1]], False, colour, 10, cv2.LINE_AA)
         a, b = (tuple(int(v) for v in path[i]) for i in (-2, -1))
-        cv2.arrowedLine(out, a, b, colour, 10, cv2.LINE_AA, tipLength=0.22)
-        _label(out, "Incoming (toward the camera)" if band["flow"] == "in" else "Outgoing (away from the camera)",
-               (int(poly[:, 0].min()) + 8, int(poly[:, 1].min()) + 34), colour)
+        cv2.arrowedLine(out, a, b, colour, 10, cv2.LINE_AA, tipLength=0.22)   # no "Incoming / Outgoing" text: colour + arrow say it, and a
+                                                                                  # burned-in label would stay put when the road is edited
         marks.append({"kind": "road", "flow": band["flow"], "status": "draft"})
     for c in result["crosswalks"]:
         if len(c.get("polygon") or []) < 3:

@@ -33,7 +33,7 @@ tell a bed from a cab; someone on a rear step seen from straight behind is hidde
 from engine import marks
 from engine.violations.base import Violation
 from engine.violations.geometry import STOP_SPEED, heading
-from engine.violations.onboard import (attached_here, claimed_by_motorcycles, claimed_by_small_vehicles, count_hit, in_trailing_body,
+from engine.violations.onboard import (ATTACH_MIN_S, ATTACH_MIN_S_TOWARD, REAR_VIEW_HEAD, attached_here, claimed_by_motorcycles, claimed_by_small_vehicles, count_hit, in_trailing_body,
                                        on_body, outside_position, place_on, reasonable_box, remember_places, remember_riders,
                                        was_rider_here)
 
@@ -43,6 +43,7 @@ NO_ROOF_CLASSES = ("car", "tricycle")   # nobody rides on a car's or a tricycle'
 OUTSIDE_LABELS = {"roof": "on roof or back", "hanging": "hanging on", "rear": "on back step"}
 KULIGLIG_CLASSES = ("kuliglig",)
 MIN_SPEED_PX_S = 2 * STOP_SPEED       # "while the vehicle is in motion"
+BIG_CARRIER_MEMORY_S = 3.0            # a "tricycle" the COCO model saw as a bus / truck this long ago is still judged as a jeepney
 
 
 class PassengerOutside(Violation):
@@ -60,9 +61,21 @@ class PassengerOutside(Violation):
         people = [d for d in everybody if not getattr(d, "on_bike", False)]    # one the people search saw on a bike is a rider
         riders = [d for d in everybody if getattr(d, "on_bike", False)]
         moto_claimed = claimed_by_motorcycles(detections, people)
-        small_claimed = claimed_by_small_vehicles(detections, people)
+        # The traffic model often calls a jeepney seen from behind (even a box truck) a "tricycle". When the COCO model of the people search
+        # sees a bus / truck on that box (det.big_carrier, on the heavy looks), it is judged as a jeepney for a few seconds.
+        as_jeepney = set()
         for det in detections:
-            cls = det.cls
+            if det.cls == "tricycle" and det.track_id != -1:
+                ledger = mgr.ledgers.get(det.track_id)
+                if ledger is None or not ledger.history:
+                    continue
+                if getattr(det, "big_carrier", False):
+                    ledger.onboard["big_t"] = ledger.history[-1][0]
+                if ledger.history[-1][0] - ledger.onboard.get("big_t", -1e9) <= BIG_CARRIER_MEMORY_S:
+                    as_jeepney.add(id(det))
+        small_claimed = claimed_by_small_vehicles(detections, people, big=as_jeepney)
+        for det in detections:
+            cls = "jeepney" if id(det) in as_jeepney else det.cls
             if det.track_id == -1 or cls not in BED_CLASSES + ROOF_CLASSES + KULIGLIG_CLASSES:
                 continue
             ledger = mgr.ledgers.get(det.track_id)
@@ -98,7 +111,9 @@ class PassengerOutside(Violation):
 
             # Only those who keep the same place on the vehicle count: a pedestrian or a rider passing by is left behind.
             places = [place_on(det.bbox, box) for box, _ in found]
-            counted = [f for f, place in zip(found, places) if attached_here(memory, t, det.bbox, place)]
+            toward = head[1] >= REAR_VIEW_HEAD                # driving toward the camera: riders behind it show over its roof
+            counted = [f for f, place in zip(found, places)
+                       if attached_here(memory, t, det.bbox, place, ATTACH_MIN_S_TOWARD if toward and f[1] == OUTSIDE_LABELS["roof"] else ATTACH_MIN_S)]
             remember_places(memory, t, det.bbox, places)
 
             if cls in BED_CLASSES and counted and all(label == "passenger" for _, label in counted):

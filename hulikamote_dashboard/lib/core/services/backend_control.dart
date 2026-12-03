@@ -35,10 +35,10 @@ enum BackendState {
 /// `hulikamote_backend/backend_run.log`. Stop and Restart end whatever listens on the port (also a backend that was started by hand,
 /// and one that hangs), with its child processes.
 class BackendControl extends ChangeNotifier {
-  BackendControl({http.Client? client, this.port = 8000, this.startTimeout = const Duration(seconds: 150)}) : _client = client ?? http.Client();
+  BackendControl({http.Client? client, this.port = 8000, this.startTimeout = const Duration(seconds: 150), this.autoStart = false}) : _client = client ?? http.Client();
 
   /// The one the app uses.
-  static final BackendControl instance = BackendControl();
+  static final BackendControl instance = BackendControl(autoStart: pollsByDefault);
 
   /// Polling is off under `flutter test` (a timer and real network calls would stay behind).
   static final bool pollsByDefault = !Platform.environment.containsKey('FLUTTER_TEST');
@@ -46,6 +46,10 @@ class BackendControl extends ChangeNotifier {
   final http.Client _client;
   final int port;
   final Duration startTimeout;
+
+  /// Start the backend by itself, once, when the dashboard opens and finds it off (not after the operator pressed Shut down).
+  final bool autoStart;
+  bool _autoTried = false;
 
   BackendState state = BackendState.unknown;
 
@@ -116,6 +120,10 @@ class BackendControl extends ChangeNotifier {
       return;
     }
     if (state != BackendState.failed) _set(BackendState.offline);
+    if (autoStart && !_autoTried && !_userStopped && !_busy && state == BackendState.offline) {
+      _autoTried = true;
+      unawaited(start());
+    }
   }
 
   Future<bool> _answers() async {

@@ -28,6 +28,7 @@ JOBS = {
     "plate": {"label": "Plates", "kind": "yolo", "key": "plate_specialist"},
     "helmet": {"label": "Helmets", "kind": "yolo", "key": "helmet_specialist"},
     "cabin": {"label": "Cabin", "kind": "yolo", "key": "cabin_specialist"},
+    "signs": {"label": "Road signs", "kind": "yolo", "key": "sign_detector"},
     "reader": {"label": "Plate reader", "kind": "ocr", "key": "plate_ocr",
                "purpose": "Reads the characters on a plate crop."},
     "matcher": {"label": "Car matching", "kind": "reid", "key": "reid",

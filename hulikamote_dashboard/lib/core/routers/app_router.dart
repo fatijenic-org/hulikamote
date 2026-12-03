@@ -16,7 +16,9 @@ import '../../features/benchmark/presentation/screens/benchmark_screen.dart';
 import '../../features/monitoring/presentation/screens/video_utilities_screen.dart';
 import '../../features/blueprint/presentation/screens/blueprint_screen.dart';
 import '../../features/docs/presentation/screens/docs_screen.dart';
+import '../../features/violation_log/presentation/screens/violation_log_screen.dart';
 import '../../features/wiki/presentation/screens/wiki_screen.dart';
+import '../../features/wiki2/presentation/wiki2_screen.dart';
 import '../../features/launcher/presentation/screens/launcher_screens.dart';
 import '../../features/datasets/presentation/screens/dataset_viewer_screen.dart';
 import '../../features/overview/presentation/screens/overview_screen.dart';
@@ -72,6 +74,12 @@ final GoRouter appRouter = GoRouter(
         ]),
         StatefulShellBranch(routes: [
           GoRoute(path: '/wiki', builder: (context, state) => const WikiScreen()),
+        ]),
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/wiki2', builder: (context, state) => Wiki2Screen(initialId: state.uri.queryParameters['entry'])),
+        ]),
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/violation-log', builder: (context, state) => const ViolationLogScreen()),
         ]),
         StatefulShellBranch(routes: [
           GoRoute(path: '/blueprint', builder: (context, state) => const BlueprintScreen()),

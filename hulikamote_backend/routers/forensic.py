@@ -443,6 +443,12 @@ async def publish_live_ticket(lt: dict, config: dict, save_violation) -> list:
     out = live_output_dir()
     out.mkdir(parents=True, exist_ok=True)
     cfg = _live_run_config(config)
+    try:
+        from routers import stream as _live_stream
+        if _live_stream.LIVE_VIDEO_CLOCK:
+            cfg["video_clock"] = _live_stream.LIVE_VIDEO_CLOCK       # the ticket's time = the video's own clock + where the vehicle was
+    except Exception:
+        pass
     cfg_path = out / "forensic_config.json"
     text = json.dumps(cfg, indent=2, default=str)
     if not cfg_path.exists() or cfg_path.read_text() != text:
@@ -591,10 +597,12 @@ async def _read_live_ticket(snapshot: dict, background: bool = True) -> None:
                     # a background job of the plate process: the reviewer's own reads go before it
                     new, summary = await asyncio.to_thread(SERVICE.run_in_background, _reread_with_models, snapshot, [], config, plate_format)
                 else:
-                    # opened by the reviewer: fast. At most 8 photos, spread over the whole ticket (all of them when there are fewer)
+                    # opened by the reviewer: a QUICK read. At most 4 photos, spread over the whole ticket (all of them when there are fewer), with a
+                    # plain upscale: the sharpening (the GAN) and every photo are for the reviewer's "Look closer" button (rereadPlate), not for every opening.
                     names = [m["file"] for m in snapshot.get("evidence_meta", []) if m.get("file")]
-                    pick = [names[round(i * (len(names) - 1) / 7)] for i in range(8)] if len(names) > 8 else []
-                    new, summary = await asyncio.to_thread(_reread_with_models, snapshot, pick, config, plate_format)
+                    pick = [names[round(i * (len(names) - 1) / 3)] for i in range(4)] if len(names) > 4 else []
+                    quick = {**config, "enhancement": "lanczos"}
+                    new, summary = await asyncio.to_thread(_reread_with_models, snapshot, pick, quick, plate_format)
                 _live_down_s = 0.0
             except ValueError:
                 new = None                                            # nothing to read in these photos
@@ -846,6 +854,9 @@ def prepare_pipeline_config(config: dict) -> dict:
     per_v = {}
     for key, settings in (config.get("per_violation_configs") or {}).items():
         per_v.setdefault(LEGACY_KEYS.get(key, key), {}).update(settings or {})
+    if "crossing_solid_line" in config["active_violations"] and config.get("road_markings"):
+        from engine.violations.crossing_solid_line import merge_marked_lines     # the solid lines of the Road step count too
+        per_v["crossing_solid_line"] = merge_marked_lines(per_v.get("crossing_solid_line") or {}, config["road_markings"])
     config["per_violation_configs"] = per_v
     rois = {v.zone_key: v.from_wizard(per_v[v.key]) for v in ZONE_VIOLATIONS if v.key in per_v}
     for violation in ALL_VIOLATIONS:

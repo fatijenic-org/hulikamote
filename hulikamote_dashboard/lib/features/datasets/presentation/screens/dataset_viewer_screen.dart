@@ -8,6 +8,8 @@ import 'package:hulikamote_dashboard/core/utils/external_apps.dart';
 import 'package:hulikamote_dashboard/features/datasets/data/dataset_viewer_api.dart';
 import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_reid_manager.dart';
 import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_relabel_tab.dart';
+import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_label_editor.dart';
+import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_storage_bar.dart';
 import 'package:hulikamote_dashboard/core/theme/light_mode.dart';
 
 typedef DatasetViewerConnect = Future<DatasetViewerApi> Function();
@@ -147,10 +149,18 @@ class _DatasetViewerScreenState extends State<DatasetViewerScreen>
         children: [
           SizedBox(
             width: 248,
-            child: _DatasetRail(
-              datasets: _datasets,
-              selected: _dataset,
-              onSelect: (name) => setState(() => _dataset = name),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DatasetStorageBar(api: api, onMoved: _refreshDatasets),
+                Expanded(
+                  child: _DatasetRail(
+                    datasets: _datasets,
+                    selected: _dataset,
+                    onSelect: (name) => setState(() => _dataset = name),
+                  ),
+                ),
+              ],
             ),
           ),
           const VerticalDivider(width: 1, thickness: 1),
@@ -222,6 +232,7 @@ class _DatasetViewerScreenState extends State<DatasetViewerScreen>
                           api: api,
                           dataset: _dataset!,
                           classNames: names,
+                          training: selected['training'] == true,
                           onRefreshDataset: _refreshDatasets,
                         ),
                         DatasetRelabelTab(
@@ -774,6 +785,7 @@ class _GalleryTab extends StatefulWidget {
   final DatasetViewerApi api;
   final String dataset;
   final List<String> classNames;
+  final bool training;
   final Future<void> Function() onRefreshDataset;
 
   const _GalleryTab({
@@ -781,6 +793,7 @@ class _GalleryTab extends StatefulWidget {
     required this.api,
     required this.dataset,
     required this.classNames,
+    this.training = false,
     required this.onRefreshDataset,
   });
 
@@ -1293,14 +1306,17 @@ class _GalleryTabState extends State<_GalleryTab> {
                                 _selectRange(index, key);
                                 return;
                               }
-                              final changed = await showDialog<bool>(
-                                context: context,
-                                builder: (_) => _ItemDialog(
-                                  api: widget.api,
-                                  dataset: widget.dataset,
-                                  split: '${item['s']}',
-                                  name: '${item['n']}',
-                                  classNames: widget.classNames,
+                              // full-screen editor over the pictures this gallery shows (look + fix boxes in one place)
+                              final changed = await Navigator.of(context).push<bool>(
+                                MaterialPageRoute(
+                                  builder: (_) => DatasetLabelEditor(
+                                    api: widget.api,
+                                    dataset: widget.dataset,
+                                    classNames: widget.classNames,
+                                    items: List.of(_items),
+                                    start: index,
+                                    readOnly: widget.training,
+                                  ),
                                 ),
                               );
                               if (changed == true) {
@@ -1556,396 +1572,6 @@ class _SmallTag extends StatelessWidget {
     ),
   );
 }
-
-class _ItemDialog extends StatefulWidget {
-  final DatasetViewerApi api;
-  final String dataset;
-  final String split;
-  final String name;
-  final List<String> classNames;
-
-  const _ItemDialog({
-    required this.api,
-    required this.dataset,
-    required this.split,
-    required this.name,
-    required this.classNames,
-  });
-
-  @override
-  State<_ItemDialog> createState() => _ItemDialogState();
-}
-
-class _ItemDialogState extends State<_ItemDialog> {
-  Map<String, dynamic>? _data;
-  String? _error;
-  bool _busy = false;
-  int? _boxIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final data = await widget.api.item(
-        widget.dataset,
-        widget.split,
-        widget.name,
-      );
-      if (mounted) setState(() => _data = data);
-    } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    }
-  }
-
-  Future<bool> _confirmHarvest() async {
-    if (_data?['harvest'] != true) return true;
-    return _confirm(
-      context,
-      'This is one of your reviewed pictures. Change its label anyway?',
-    );
-  }
-
-  Future<void> _changeBox({int? classId, bool remove = false}) async {
-    if (_busy) return;
-    if (!await _confirmHarvest() || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      await widget.api.editBox(
-        widget.dataset,
-        widget.split,
-        widget.name,
-        _boxIndex!,
-        classId: classId,
-        remove: remove,
-        confirmHarvest: _data?['harvest'] == true,
-      );
-      if (!mounted) return;
-      await _load();
-      setState(() {
-        _boxIndex = null;
-        _busy = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      _notice(context, '$e', error: true);
-    }
-  }
-
-  Future<void> _toggleFlag() async {
-    try {
-      await widget.api.setFlag(widget.dataset, [
-        {'split': widget.split, 'name': widget.name},
-      ], !(_data?['flag'] == true));
-      await _load();
-    } catch (e) {
-      if (mounted) _notice(context, '$e', error: true);
-    }
-  }
-
-  KeyEventResult _onBoxKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (_boxIndex == null) {
-      if (event.logicalKey == LogicalKeyboardKey.delete) {
-        _quarantineImage();
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.keyF) {
-        _toggleFlag();
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.keyO) {
-        _revealImage();
-        return KeyEventResult.handled;
-      }
-      if (HardwareKeyboard.instance.isControlPressed &&
-          event.logicalKey == LogicalKeyboardKey.keyZ) {
-        _undoAction();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.delete) {
-      _changeBox(remove: true);
-      return KeyEventResult.handled;
-    }
-    const digits = [
-      LogicalKeyboardKey.digit1,
-      LogicalKeyboardKey.digit2,
-      LogicalKeyboardKey.digit3,
-      LogicalKeyboardKey.digit4,
-      LogicalKeyboardKey.digit5,
-      LogicalKeyboardKey.digit6,
-      LogicalKeyboardKey.digit7,
-      LogicalKeyboardKey.digit8,
-      LogicalKeyboardKey.digit9,
-    ];
-    final classId = digits.indexOf(event.logicalKey);
-    if (classId >= 0 && classId < widget.classNames.length) {
-      _changeBox(classId: classId);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  Future<void> _quarantineImage() async {
-    final confirmed = await _confirm(
-      context,
-      'Move this picture to quarantine? It will not be deleted.',
-    );
-    if (!mounted || !confirmed) return;
-    final harvest = _data?['harvest'] == true;
-    if (harvest && (!await _confirmHarvest() || !mounted)) return;
-    try {
-      await widget.api.quarantineItems(widget.dataset, [
-        {'split': widget.split, 'name': widget.name},
-      ], confirmHarvest: harvest);
-      if (mounted) Navigator.pop(context, true);
-    } catch (e) {
-      if (mounted) _notice(context, '$e', error: true);
-    }
-  }
-
-  Future<void> _revealImage() async {
-    try {
-      await widget.api.reveal(widget.dataset, widget.split, widget.name);
-    } catch (e) {
-      if (mounted) _notice(context, '$e', error: true);
-    }
-  }
-
-  Future<void> _undoAction() async {
-    try {
-      await widget.api.undo(widget.dataset);
-      if (mounted) await _load();
-    } catch (e) {
-      if (mounted) _notice(context, '$e', error: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final data = _data;
-    final size = data?['size'] as List?;
-    final ratio = size != null && size.length > 1 && (size[1] as num) > 0
-        ? (size[0] as num).toDouble() / (size[1] as num).toDouble()
-        : 1.5;
-    final boxRows = (data?['boxes'] as List? ?? const []).map((box) {
-      final entry = box as Map;
-      return [entry['cls'], ...(entry['box'] as List)];
-    }).toList();
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _onBoxKey,
-      child: Dialog(
-        child: SizedBox(
-          width: 1050,
-          height: 680,
-          child: data == null
-              ? Center(
-                  child: _error == null
-                      ? const CircularProgressIndicator()
-                      : Text(_error!),
-                )
-              : Row(
-                  children: [
-                    Expanded(
-                      flex: 7,
-                      child: Container(
-                        color: Colors.black,
-                        child: InteractiveViewer(
-                          child: AspectRatio(
-                            aspectRatio: ratio,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                KeepColors(child: Image.network(
-                                  widget.api
-                                      .imageUri(
-                                        widget.dataset,
-                                        widget.split,
-                                        widget.name,
-                                      )
-                                      .toString(),
-                                  headers: widget.api.endpoint.headers,
-                                  fit: BoxFit.fill,
-                                )),
-                                CustomPaint(
-                                  painter: _BoxesPainter(
-                                    boxRows,
-                                    widget.classNames,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 330,
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    widget.name,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed: _toggleFlag,
-                                  icon: Icon(
-                                    data['flag'] == true
-                                        ? Icons.flag
-                                        : Icons.outlined_flag,
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed: () => Navigator.pop(context, true),
-                                  icon: const Icon(Icons.close),
-                                ),
-                              ],
-                            ),
-                            Text(
-                              '${data['split']} · ${data['source']?['id'] ?? 'legacy'}',
-                            ),
-                            const Divider(height: 24),
-                            _metaLine(
-                              'Image',
-                              '${(data['size'] as List?)?.join(' × ') ?? 'unknown'} px',
-                            ),
-                            _metaLine(
-                              'File size',
-                              '${_count((data['bytes'] as num?)?.toInt() ?? 0)} bytes',
-                            ),
-                            _metaLine(
-                              'License',
-                              '${data['source']?['license'] ?? 'unknown'}',
-                            ),
-                            _metaLine(
-                              'Country',
-                              '${data['source']?['country'] ?? 'unknown'}',
-                            ),
-                            if (data['label_missing'] == true)
-                              const _InlineNotice(
-                                icon: Icons.warning_amber,
-                                text: 'No label file',
-                                color: Color(0xFFDBA64A),
-                              ),
-                            const SizedBox(height: 14),
-                            Text(
-                              'Boxes (${(data['boxes'] as List? ?? const []).length})',
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            const SizedBox(height: 6),
-                            Expanded(
-                              child: ListView.builder(
-                                itemCount:
-                                    (data['boxes'] as List? ?? const []).length,
-                                itemBuilder: (context, index) {
-                                  final box =
-                                      (data['boxes'] as List)[index] as Map;
-                                  final selected = _boxIndex == index;
-                                  final size = box['px'] as List?;
-                                  return ListTile(
-                                    dense: true,
-                                    selected: selected,
-                                    onTap: () =>
-                                        setState(() => _boxIndex = index),
-                                    title: Text('${box['name']}'),
-                                    subtitle: Text(
-                                      size == null
-                                          ? 'Pixel size unavailable'
-                                          : '${size[0]} × ${size[1]} px',
-                                    ),
-                                    trailing: selected
-                                        ? Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              PopupMenuButton<int>(
-                                                tooltip: 'Change class',
-                                                onSelected: (id) =>
-                                                    _changeBox(classId: id),
-                                                itemBuilder: (_) => [
-                                                  for (
-                                                    var i = 0;
-                                                    i <
-                                                        widget
-                                                            .classNames
-                                                            .length;
-                                                    i++
-                                                  )
-                                                    PopupMenuItem(
-                                                      value: i,
-                                                      child: Text(
-                                                        widget.classNames[i],
-                                                      ),
-                                                    ),
-                                                ],
-                                                child: const Icon(
-                                                  Icons.edit_outlined,
-                                                ),
-                                              ),
-                                              IconButton(
-                                                tooltip: 'Remove box',
-                                                onPressed: () =>
-                                                    _changeBox(remove: true),
-                                                icon: const Icon(
-                                                  Icons.delete_outline,
-                                                ),
-                                              ),
-                                            ],
-                                          )
-                                        : null,
-                                  );
-                                },
-                              ),
-                            ),
-                            if (_busy) const LinearProgressIndicator(),
-                            if (data['harvest'] == true)
-                              const Text(
-                                'Your reviewed picture — edits require confirmation.',
-                                style: TextStyle(
-                                  color: Color(0xFFDBA64A),
-                                  fontSize: 12,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-      ),
-    );
-  }
-}
-
-Widget _metaLine(String label, String value) => Padding(
-  padding: const EdgeInsets.only(bottom: 6),
-  child: Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      SizedBox(
-        width: 82,
-        child: Text(label, style: const TextStyle(color: Colors.grey)),
-      ),
-      Expanded(child: Text(value)),
-    ],
-  ),
-);
 
 class _OverviewTab extends StatefulWidget {
   final DatasetViewerApi api;

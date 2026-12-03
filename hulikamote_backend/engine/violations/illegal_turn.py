@@ -12,6 +12,10 @@ Four kinds of zone:
     (banned_turns: "left" and / or "right", as the driver sees them). Both switched off: the rule does not apply.
   - Overlay sign (engine/overlay_objects.py "no_left_turn" / "no_right_turn"): the operator places a sign on the picture and sizes its
     box; the box is the zone and the sign says which turn is banned in it. Drawn on the evidence photos and the result video only.
+  - Sign on a road (Live setup): a no-left / no-right turn sign linked to a road with a direction. Found by the sign detector
+    ("Find the signs on the picture", engine/sign_finder.py classes no_left_turn / no_right_turn) or placed by hand. The ROAD is the zone,
+    the road's arrow is "ahead" (only traffic that came in along it counts), and the sign's class is the banned side. The camera only
+    sees ahead / left / right, so nothing else is judged.
   - Road marking (Live Monitor setup): a marked road with a direction. Its area is the zone, the banned sides come from the same
     switches, and only vehicles that came in ALONG the road's arrow count ("approach"): the incoming and the outgoing road each judge
     their own traffic. The zone also carries the turn arrows (turn_arrow_left / turn_arrow_right) that the live picture can show.
@@ -77,6 +81,8 @@ class IllegalTurn(Violation):
                 kind = raw.get("sign_kind") if raw.get("sign_kind") in SIGN_SIDES else DEFAULT_SIGN
                 zone["sign"] = True                      # drawn as an object, not as a plain outline
                 zone["sign_kind"] = kind
+                if raw.get("sign_linked"):
+                    zone["sign_linked"] = True           # the zone is the road the sign was put on: only the sign is drawn, not the road
                 zone.update(overlay_objects.parsed_fields(raw, zone["polygon"], kind))
             return zone
         vectors = vectors_of(raw) or [(0.0, 0.0)]
@@ -85,8 +91,26 @@ class IllegalTurn(Violation):
 
     def from_wizard(self, cfg):
         zones = []
+        signs = loading_signs.usable_signs(cfg.get("signs"))
+        # a no-turn sign put on a road with a direction (Road step): that road is the zone, its arrow is "ahead", the sign gives the side
+        roads = {z["marking"]: z for z in cfg.get("rois", []) if z.get("polygon") and z.get("marking") and z.get("approach")}
+        on_road: dict[str, list] = {}
+        for sign in signs:
+            if sign.get("road") in roads:
+                on_road.setdefault(sign["road"], []).append(sign)
         for z in cfg.get("rois", []):
             if not z.get("polygon"):
+                continue
+            if z.get("marking") in on_road:
+                road_signs = on_road[z["marking"]]
+                kind = road_signs[0].get("kind") if road_signs[0].get("kind") in SIGN_SIDES else DEFAULT_SIGN
+                banned = list(dict.fromkeys(SIGN_SIDES.get(s.get("kind"), SIGN_SIDES[DEFAULT_SIGN]) for s in road_signs))
+                zone = {"coordinates": z["polygon"], "banned_turns": banned, "approach": z["approach"],
+                        "sign": True, "sign_linked": True, "sign_kind": kind, **overlay_objects.zone_fields(road_signs[0], kind, cfg)}
+                for field in TURN_ARROW_FIELDS:
+                    if z.get(field):
+                        zone[field] = z[field]
+                zones.append(zone)
                 continue
             if z.get("banned_turns") is not None:        # a road of the Live setup (its marking says which sides are banned)
                 banned = sides_of(z["banned_turns"], default=())
@@ -99,7 +123,9 @@ class IllegalTurn(Violation):
             elif z.get("vector"):                        # the arrows are the PROHIBITED turn directions; zones without one are skipped
                 zones.append({"coordinates": z["polygon"], "prohibited_vector": z["vector"],
                               **({"prohibited_vectors": z["vectors"]} if z.get("vectors") else {})})
-        for sign in loading_signs.usable_signs(cfg.get("signs")):
+        for sign in signs:
+            if sign.get("road") in on_road:
+                continue                                 # already the road's zone above
             kind = sign.get("kind") if sign.get("kind") in SIGN_SIDES else DEFAULT_SIGN
             zones.append({"coordinates": loading_signs.polygon(sign), "banned_turns": [SIGN_SIDES[kind]], "sign": True, "sign_kind": kind,
                           **overlay_objects.zone_fields(sign, kind, cfg)})

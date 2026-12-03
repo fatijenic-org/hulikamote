@@ -195,6 +195,8 @@ class AnalysisDraft extends ChangeNotifier {
     // Illegal turn, automatic mode: which turns are NOT allowed at this camera (as the driver sees them).
     'banned_turns': <String>['left'],
     'max_riders': 2,
+    // Overtaking on the right: how many lanes go the same way on this road (2 or more: passing on the right is legal there).
+    'one_way_lanes': 1,
     // Counterflow: draw the learned flow arrows, and the TEST that treats the opposite direction as legal.
     'show_flow': true,
     'invert_flow': false,
@@ -251,6 +253,10 @@ class AnalysisDraft extends ChangeNotifier {
   /// A sign was linked to a road, moved to another or removed: the zones the road markings make are made again (live setup only).
   void syncMarkings() {}
 
+  /// Finds the road signs of a rule on the setup picture (live setup): the signs as proposals in the 1920x1080 reference space
+  /// ({type, facing, confidence, x, y, w, h}); throws with the reason when it cannot. Null in the Forensic wizard.
+  Future<List<Map<String, dynamic>>> Function(String rule)? signFinder;
+
   bool findsLinesItself(String key) => key == 'crossing_solid_line' && ((config(key)['auto_lines'] as bool?) ?? true);
 
   /// The overlay signs placed on the picture: for "Restricted lane" [{type, x, y}], for "Illegal loading / unloading" and
@@ -269,6 +275,7 @@ class AnalysisDraft extends ChangeNotifier {
     'truck_ban',
     'tricycle_on_highway',
     'sidewalk_driving',
+    'illegal_u_turn',
   };
 
   /// How many overlay signs are placed for [key] (without creating the list).

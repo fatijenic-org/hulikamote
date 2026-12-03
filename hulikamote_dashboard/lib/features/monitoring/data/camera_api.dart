@@ -160,6 +160,14 @@ class CameraApi {
   String referenceFrameUrl(int version) => '$baseUrl/settings/video/reference/frame?v=$version';
 
   /// The frozen setup picture itself (JPEG), or null when there is none (the road markings are drawn on it).
+  /// The road signs of [rule] found on the setup picture (needs a trained sign detector on the backend): proposals in the 1920x1080
+  /// reference space. Throws with the reason (no detector yet, no picture).
+  Future<List<Map<String, dynamic>>> findSigns(String rule) async {
+    final body = await _json(await _client.post(_uri('/settings/video/signs/find', {'rule': rule})).timeout(const Duration(seconds: 120)));
+    if (body['ok'] != true) throw Exception(body['reason'] ?? 'Could not look for signs');
+    return [for (final s in (body['signs'] as List? ?? const [])) Map<String, dynamic>.from(s as Map)];
+  }
+
   Future<Uint8List?> referenceFrameBytes() => _bytes('/settings/video/reference/frame');
 
   // ── Saved roads: the road markings of the setup under a name, to use again, duplicate and edit later ──
@@ -239,6 +247,31 @@ class CameraApi {
     body: jsonEncode({'save': save, 'dir': dir}),
   ));
 
+  /// Where the evidence photos are kept: {chosen, active, local, using_fallback, fallback_reason, restart_needed, writable_now,
+  /// problem_now, free_gb, moving, move: {state: none|running|done|stopped, total, left, percent}}.
+  Future<Map<String, dynamic>> snapshotLocation() async => _json(await _client.get(_uri('/settings/snapshots')));
+
+  /// What the photos in the folder in use weigh: {files, gb, complete}. A big folder on a slow disk takes a few seconds.
+  Future<Map<String, dynamic>> snapshotSize() async => _json(await _client.get(_uri('/settings/snapshots/size')));
+
+  /// Is [dir] fit to keep photos (can be made, can be written, has room)? {ok, reason, free_gb}.
+  Future<Map<String, dynamic>> checkSnapshotLocation(String dir) async => _json(await _client.post(
+    _uri('/settings/snapshots/check'),
+    headers: const {'Content-Type': 'application/json'},
+    body: jsonEncode({'dir': dir}),
+  ));
+
+  /// Keep [dir] as the default folder for the photos ('' = this PC's own folder); with [move] the photos saved so far are carried there in the
+  /// background. It applies after the next backend restart. Throws with the backend's words when it cannot (a run is going, the folder is unfit).
+  Future<Map<String, dynamic>> setSnapshotLocation(String dir, {bool move = false}) async => _json(await _client.post(
+    _uri('/settings/snapshots'),
+    headers: const {'Content-Type': 'application/json'},
+    body: jsonEncode({'dir': dir, 'move': move}),
+  ));
+
+  /// Carry on a photo move that stopped with photos left in the old place.
+  Future<Map<String, dynamic>> resumeSnapshotMove() async => _json(await _client.post(_uri('/settings/snapshots/move/resume')));
+
   /// The saved runs that can be replayed in the Live Monitor: {runs: [{id, started, pictures, tickets, source}], roots: [folder], active}.
   Future<Map<String, dynamic>> replayRuns() async => _json(await _client.get(_uri('/settings/replay/runs')));
 
@@ -278,10 +311,10 @@ class CameraApi {
 
   /// The box stabilizer (keeps a lost box on the screen for a moment): switch it, or set the seconds a box is held. Returns {on, hold_s, ghost_boxes, ...}.
   /// [keepConf]: the lowest score a vehicle that is tracked already keeps its box at (0 = off).
-  Future<Map<String, dynamic>> setStabilizer({bool? on, double? holdS, double? keepConf}) async => _json(await _client.post(
+  Future<Map<String, dynamic>> setStabilizer({bool? on, double? holdS, double? keepConf, String? style}) async => _json(await _client.post(
     _uri('/settings/live/stabilizer'),
     headers: const {'Content-Type': 'application/json'},
-    body: jsonEncode({'on': ?on, 'hold_s': ?holdS, 'keep_conf': ?keepConf}),
+    body: jsonEncode({'on': ?on, 'hold_s': ?holdS, 'keep_conf': ?keepConf, 'style': ?style}),
   ));
 
   /// "Save and pause": the setup, the source and the video position ([posS]) of the running monitoring are written into its run folder.
@@ -397,6 +430,10 @@ class CameraApi {
   /// Demo: on = the opposite of the legal direction counts as legal, so ordinary traffic is flagged. {ok, reversed} or {ok: false, reason}.
   Future<Map<String, dynamic>> reverseFlow(bool on) async =>
       _json(await _client.post(_uri('/settings/live/flow/reverse', {'on': '$on'})));
+
+  /// The HD picture switch: the picture on the screen is cut from the original video picture. {sharp}.
+  Future<bool> setDisplaySharp(bool on) async =>
+      (await _json(await _client.post(_uri('/settings/live/display', {'sharp': '$on'}))))['sharp'] == true;
 
   /// Forget the learned traffic flow and learn it again.
   Future<Map<String, dynamic>> relearnFlow() async => _json(await _client.post(_uri('/settings/live/flow/relearn')));

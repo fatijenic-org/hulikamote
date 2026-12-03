@@ -46,3 +46,8 @@ models:
     imgsz: 320
     epochs: 150
     note: "tinted_window class precision must be high. False positives skip valid checks."
+
+  sign_detector:
+    imgsz: 960          # signs on a CCTV picture are small: a bigger input keeps them
+    epochs: 80
+    note: "First set = our own signs painted on road pictures (scripts/make_sign_dataset.py). Add real sign photos and train again."

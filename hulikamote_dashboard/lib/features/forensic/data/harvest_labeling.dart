@@ -91,6 +91,28 @@ abstract class FolderLabelling extends HarvestLabeling {
   Future<LabellerStatus> stopLive(String model, String taskId);
 }
 
+/// "Harvest a video": one video is read in the background and cut into pictures to label for one model (training_lab/harvest_tool/video_harvest.py).
+/// The pictures land in the same queue as the Labeller's, so [HarvestLabeling.queue] with [VideoStatus.task] shows them.
+abstract class VideoHarvesting {
+  /// What each model is short of, shortest first.
+  Future<VideoNeeds> videoNeeds();
+
+  /// Starts reading [videos] (paths on this computer), one after the other, for every model in [models]. Every video is cut into batches of pictures.
+  /// Throws [HarvestLabelingException] with a reason.
+  Future<VideoStatus> startVideo(List<String> models, List<String> videos);
+
+  /// The batches of [model] that still hold pictures to label or to send.
+  Future<List<VideoBatch>> videoBatches(String model);
+
+  Future<VideoStatus> videoStatus();
+
+  /// The pictures of this video that a person already finished (not yet sent to a dataset), to look at them again or change them.
+  Future<LabelQueue> finishedQueue(String model, String task);
+
+  /// Stops after the batch it is on; the pictures made so far stay.
+  Future<VideoStatus> stopVideo();
+}
+
 class _Helper {
   const _Helper(this.base, this.token, [this.pid]);
 
@@ -101,7 +123,7 @@ class _Helper {
 
 /// Talks to `harvest.py serve` on this computer: reuses a helper that is already running, or starts one that stops by
 /// itself when it has been idle for a while.
-class LocalHarvestLabeling implements FolderLabelling {
+class LocalHarvestLabeling implements FolderLabelling, VideoHarvesting {
   LocalHarvestLabeling({LocalHarvestSource? lab, http.Client? client, this.startTimeout = const Duration(seconds: 30)})
       : _lab = lab ?? LocalHarvestSource(),
         _client = client ?? http.Client();
@@ -113,8 +135,8 @@ class LocalHarvestLabeling implements FolderLabelling {
 
   static const _idleMinutes = 30;
 
-  /// What the helper must know: 7 = Labeller-only targets (side mirror), 6 = send each picture right away, 5 = the Labeller (folders), 4 = "the rest are fine" (3 = the cars one by one, 2 = the "same car?" questions and the clip's own pictures).
-  static const _apiNeeded = 7;
+  /// What the helper must know: 8 = Harvest a video, 7 = Labeller-only targets (side mirror), 6 = send each picture right away, 5 = the Labeller (folders), 4 = "the rest are fine" (3 = the cars one by one, 2 = the "same car?" questions and the clip's own pictures).
+  static const _apiNeeded = 12;
 
   String _labDir() {
     try {
@@ -354,4 +376,27 @@ class LocalHarvestLabeling implements FolderLabelling {
     final summary = r['summary'];
     return LabellerStatus(task: taskId, summary: summary is Map ? Map<String, dynamic>.from(summary) : const {});
   }
+
+  @override
+  Future<VideoNeeds> videoNeeds() async => VideoNeeds.fromJson(await _call('GET', '/api/video/needs'));
+
+  @override
+  Future<VideoStatus> startVideo(List<String> models, List<String> videos) async =>
+      VideoStatus.fromJson(await _call('POST', '/api/video/start', body: {'models': models, 'videos': videos}));
+
+  @override
+  Future<List<VideoBatch>> videoBatches(String model) async {
+    final j = await _call('GET', '/api/video/batches', query: {'model': model});
+    return [for (final b in (j['batches'] as List? ?? const [])) VideoBatch.fromJson(Map<String, dynamic>.from(b as Map))];
+  }
+
+  @override
+  Future<VideoStatus> videoStatus() async => VideoStatus.fromJson(await _call('GET', '/api/video'));
+
+  @override
+  Future<LabelQueue> finishedQueue(String model, String task) async =>
+      LabelQueue.fromJson(await _call('GET', '/api/queue', query: {'model': model, 'task': task, 'done': '1'}));
+
+  @override
+  Future<VideoStatus> stopVideo() async => VideoStatus.fromJson(await _call('POST', '/api/video/stop'));
 }

@@ -35,7 +35,8 @@ log = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 LOG_PATH = BACKEND_DIR / "plate_worker.log"
-EVIDENCE_DIR = BACKEND_DIR / "snapshots" / "evidence"
+from snapshot_location import evidence_dir
+EVIDENCE_DIR = evidence_dir()
 
 
 class PlateServiceError(RuntimeError):

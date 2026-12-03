@@ -7,7 +7,9 @@ cannot point outside the evidence folder.
 import json
 from pathlib import Path
 
-EVIDENCE_DIR = Path(__file__).resolve().parent / "snapshots" / "evidence"
+from snapshot_location import evidence_dir
+
+EVIDENCE_DIR = evidence_dir()                  # this PC's own evidence folder, or the one the operator chose
 
 
 def frames_of(violation: dict) -> list[str]:

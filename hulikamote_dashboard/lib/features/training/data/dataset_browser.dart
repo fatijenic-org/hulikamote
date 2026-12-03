@@ -68,6 +68,7 @@ class LocalDatasetBrowser implements DatasetBrowser {
     'plate_specialist': _Layout('datasets/plate_specialist/images', labels: 'datasets/plate_specialist/labels'),
     'helmet_specialist': _Layout('datasets/helmet_specialist/images', labels: 'datasets/helmet_specialist/labels'),
     'cabin_specialist': _Layout('datasets/cabin_specialist/images', labels: 'datasets/cabin_specialist/labels'),
+    'sign_detector': _Layout('datasets/sign_detector/images', labels: 'datasets/sign_detector/labels'),
     'primary_anchor': _Layout('datasets/primary_anchor/images', labels: 'datasets/primary_anchor/labels'),
     'plate_ocr': _Layout('datasets/plate_ocr/images', labels: 'datasets/plate_ocr/labels', text: true),
     'plate_enhancer': _Layout('datasets/sr_plates/clean'),

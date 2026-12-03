@@ -228,6 +228,13 @@ class DatasetViewerApi {
 
   Future<Map<String, dynamic>> job(String id) => get('/api/job', {'id': id});
 
+  /// Where each dataset is stored (laptop or the external drive) and the running move, if any.
+  Future<Map<String, dynamic>> location() => get('/api/location', {});
+
+  /// Move datasets to 'drive' or 'laptop' in the background (all of them when [datasets] is null).
+  Future<Map<String, dynamic>> moveLocation(String to, {List<String>? datasets}) =>
+      post('/api/location/move', {'to': to, if (datasets != null) 'datasets': datasets});
+
   Uri imageUri(
     String dataset,
     String split,
@@ -284,6 +291,21 @@ class DatasetViewerApi {
     List<Map<String, String>> items,
     bool value,
   ) => post('/api/flag', {'dataset': dataset, 'items': items, 'value': value});
+
+  /// Replace every box of one picture: each box is [class, cx, cy, w, h] in 0..1 (one undo step).
+  Future<Map<String, dynamic>> setBoxes(
+    String dataset,
+    String split,
+    String name,
+    List<List<num>> boxes, {
+    bool confirmHarvest = false,
+  }) => post('/api/boxes', {
+    'dataset': dataset,
+    'split': split,
+    'name': name,
+    'boxes': boxes,
+    'confirm_harvest': confirmHarvest,
+  });
 
   Future<Map<String, dynamic>> editBox(
     String dataset,

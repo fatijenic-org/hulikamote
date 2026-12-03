@@ -39,6 +39,7 @@ class LoadingSigns {
     'truck_ban' => 'no-trucks',
     'tricycle_on_highway' => 'no-tricycles',
     'sidewalk_driving' => 'no-vehicles',
+    'illegal_u_turn' => 'no-U-turn',
     _ => 'no-loading',
   };
 
@@ -49,6 +50,7 @@ class LoadingSigns {
     'truck_ban': 'no_trucks',
     'tricycle_on_highway': 'no_tricycles',
     'sidewalk_driving': 'sidewalk',
+    'illegal_u_turn': 'no_u_turn',
   };
 
   static const double defaultWidth = 420; // reference pixels: about a car-and-a-half long stretch of kerb in a 1080p picture

@@ -71,6 +71,8 @@ class _AppShellState extends State<AppShell> {
     _NavItem(icon: Icons.settings_outlined, label: 'Settings', path: '/settings'),
     _NavItem(icon: Icons.handyman_outlined, label: 'Utilities', path: '/utilities'),
     _NavItem(icon: Icons.auto_stories_outlined, label: 'Wiki', path: '/wiki', separatorBefore: true),
+    _NavItem(icon: Icons.local_library_outlined, label: 'Wiki 2.0', path: '/wiki2'),
+    _NavItem(icon: Icons.rule_folder_outlined, label: 'Violation Log', path: '/violation-log'),
     _NavItem(icon: Icons.account_tree_outlined, label: 'Code Reference', path: '/blueprint'),
     _NavItem(icon: Icons.menu_book_outlined, label: 'Docs', path: '/docs'),
     // Outside tools: one click opens them (deck in the browser, visualizer as its own app)

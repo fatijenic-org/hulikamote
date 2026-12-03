@@ -44,6 +44,7 @@ class LiveSetupDraft extends AnalysisDraft {
               label: ['${RoadArea.labelOf(m.kind)} $n', ?type].join(' · '),
               polygon: [for (final p in m.polygon) Offset(p.dx, p.dy)],
               laneType: m.kind == 'lane' ? m.laneType : null,
+              flow: m.flow,
             );
           }(),
     ];

@@ -60,8 +60,6 @@ class RoadArea {
     'puv_only': 'PUV lane (bus, jeepney)',
     'motorcycle_only': 'Motorcycle lane',
     'bicycle_only': 'Bike lane',
-    'no_trucks': 'No trucks',
-    'no_tricycles': 'No tricycles',
     'no_motorcycles': 'No motorcycles',
   };
 

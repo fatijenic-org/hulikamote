@@ -1,246 +1,212 @@
 # HULI-KAMOTE - MASTER HANDOVER
 ================================
-LAST UPDATED: 2026-11-01 by Copilot SDK (Session 018)
+LAST UPDATED: 2026-11-30 by Claude Opus 5.5 / Sonnet 5.5 (Session 019: wrap-up of about 100 parallel conversations, work of 2026-11-02 .. 2026-11-29)
+
+WHERE THINGS ARE (read this first)
+The docs moved on 2026-11-08 (commit 07eb6f7). The ledger now lives in docs/agentic_workflows/ (HANDOVER.md, SESSION_LOG.md, PROJECT_CONTEXT.md, ORCHESTRATION_*.md,
+ledger/handovers/). The ORCHESTRATION_* files and the old CLAUDE.md still said "docs/HANDOVER.md": read them as docs/agentic_workflows/... (CLAUDE.md was fixed in Session 019;
+the ORCHESTRATION_* files are NOT edited: user rule, so their repository-map section is out of date).
+Other doc folders: docs/final_documents (defense papers, checklists, violation lists, consultation Q&A, TO_UPDATE.md), docs/documentation_site (generated site, `tools/doc_site`),
+docs/code_city (3D code review side project), docs/maybe_useful_files (THESIS_REVISIONS.md), docs/dumps (DESIGN_SYSTEM.md). Maps: docs/project_map (UNTRACKED on purpose, see PROJECT MAPS).
 
 PROJECT LOCATION
-hulikamote_visualizer: C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\hulikamote_visualizer
+hulikamote_visualizer: C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\hulikamote_visualizer   (not touched since Session 014)
 hulikamote_backend:    C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\hulikamote_backend
 hulikamote_dashboard:  C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\hulikamote_dashboard
-hulikamote_app:        C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\hulikamote_app
+hulikamote_app:        C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\hulikamote_app       (motorist portal, rebuilt in Session 019)
+hulikamote_camera:     C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\hulikamote_camera    (NEW: phone as a CCTV camera)
 training_lab:          C:\Users\nekol\desktop\istqm_framework\k_dev\huli-kamote\training_lab
-New in Session 015 (the ORCHESTRATION_* repo maps were NOT edited: those files are immutable by the user's rule):
-  Progress Report/                      presenter deck for the consultation (index.html + speaking_script.txt)
-  tools/pending_patches/                two tested backend patches, not applied yet (see KNOWN ISSUES)
-  training_lab/harvest_tool/, harvest.py   one-place training-data harvest (README inside)
-  training_lab/lab_tui.py               terminal Training Lab (trains outside the backend)
-  hulikamote_dashboard/lib/features/forensic/   rebuilt Forensic Analyzer (replaces features/monitoring/.../forensic_*)
-  hulikamote_dashboard/lib/features/launcher/   side-nav entries: Progress Report, Visualizer
-  hulikamote_backend/engine/marks.py, engine/model_catalog.py
 
-New in Session 016 (the ORCHESTRATION_* repo maps were again NOT edited: immutable by the user's rule; they list top-level folders and none was added):
-  hulikamote_backend/engine/violations/   one module per violation (20), the pipeline only calls their hooks; engine/flow_field.py + flow_prescan.py (learned traffic
-                                          direction), engine/camera_source.py (RTSP / HTTP / webcam, newest frame, reconnect)
-  hulikamote_dashboard/lib/features/{benchmark,blueprint}/   Benchmark tab, Code Reference (code + "How it's tested" per feature)
-  tools/benchmark/, benchmarks/           benchmark runner + clip registry (EMPTY) + clip checklist;  tools/tests_index.py  (which test ran which function)
-  training_lab/data.py, data_tools/, datasets/CATALOG.md + DATASET_CARD.md   dataset library (fetch, merge, clean, document)
-  training_lab/harvest_tool/{frames,pairs,cars,reid_export}.py   Vehicles + missed vehicles, "Same car?", cars one by one, ReID export
-  training_lab/scripts/reid_ab.py         suspected ID jumps, old vs new car matcher on one clip (writes only training_lab/runs/reid_ab/)
-  training_lab/experiments/reid/          ReID evidence: RESULTS.md, two reproducible scripts, run logs
-  docs/THESIS_REVISIONS.md                thesis wording: scope 13 -> 20, live demo, camera angle, heuristics, evaluation protocol
+NEW IN SESSIONS 015-018 (short): Progress Report/ deck; training_lab/harvest_tool + lab_tui.py (terminal Training Lab); engine/violations/ (one module per violation);
+flow_field / flow_prescan (learned traffic direction); camera_source (RTSP / HTTP / webcam); Benchmark tab + tools/benchmark; Code Reference tab; dataset library + native Dataset Viewer
+with Relabel tab; ReID tools. Details are in the archived handovers (ledger/handovers/HANDOVER_SESSION_016..019.md).
 
-New in Session 017 (ORCHESTRATION_* files remain untouched per the user's rule):
-  hulikamote_dashboard/lib/features/datasets/  native Flutter Dataset Viewer; the Python helper remains its local, token-protected data service
-  training_lab/dataset_viewer/README.md       distinguishes the dashboard UI from the standalone browser UI
-  Commit: 7e91831 feat(dashboard): open dataset viewer natively
-
-New in Session 018 (ORCHESTRATION_* files remain untouched per the user's rule):
-  Dataset Viewer Relabel tab: box-crop review, selection/rule previews, atomic label writes, undo, relabeled filter, and card regeneration
-  Python rollback coverage for action-log failures; dashboard widget flow and training-lab suite pass
+NEW IN SESSION 019 (the ORCHESTRATION_* files were again NOT edited: user rule)
+  Top level:     hulikamote_camera/ (Android app, phone = CCTV, live camera or gallery video, `Connect Phone.bat`), supabase/ (schema.sql + README: online mode),
+                 benchmarks/ (now filled: registry, settings/labeled_*.json, reports/, public_clips/, CLIP_CHECKLIST.md), docs/{agentic_workflows,final_documents,documentation_site,code_city}.
+  Backend:       25 violation modules (was 20). New routers: appeals, demerit, registry, notify, mailbox, dev, pair, trimmer. New engine modules by job:
+                 live feed    - live_run, live_calibrator, frame_grabber, playout, segment_writer, video_clock, video_window, video_fingerprint, stage_timer, start_log, system_stats,
+                                box_stabilizer, demo_replay, replay_run, phone_link
+                 road / zones - road_edges, road_lines, road_flow, road_presets, auto_lines, intersection_finder, line_paint, crosswalk_overlay, scene_overlays, overlay_objects,
+                                lane_signs, loading_signs, parking_reasons, sign_finder, sign_reader, setup_presets, setup_scan
+                 tracking     - track_guard, track_continuity, track_stitcher, incoming, parking_lock
+                 plates       - plate_ocr, plate_reader, plate_reread, plate_service, plate_worker (own OS process), plate_vote, specialists, specialist_jobs
+                 other        - privacy (blur before saving), model_hub, ticket_photos; also emailer.py, cloud.py, demerit_points.py, passwords.py, snapshot_location.py, clip_cutter.py, setup_presets.json
+  Dashboard:     lib/features/{appeals,demerit,registry,overview,models_hub,trimmer,labeller,wiki,docs} + a rebuilt Live Monitor, Live Setup wizard and Forensic Analyzer;
+                 sidebar Backend tile (start / force restart / shut down); officer view (Overview, Live tickets, Appeals, Demerit Points, Motorists).
+  Tools:         tools/git_workflow.py (one-command commit / merge / tag / push for the private repo AND ../huli-kamote-public), tools/doc_site, tools/model_compare.py,
+                 tools/find_road_lines.py, tools/class_flip_report.py, tools/tests_index.py, tools/benchmark (labeler.py, fetch_public_clips.py, ...).
+  training_lab:  runs for the 6- and 7-class vehicle models (train-3, train-4), VEHICLE_MODEL_STEPS.md, harvest tool "Harvest a video" (pick a video + a model), labeller undo / redo.
 
 STACK
-Flutter desktop (Windows primary target)
+Flutter desktop (Windows primary target); Flutter Android (hulikamote_app, hulikamote_camera)
 Dependencies: flutter_math_fork, provider, shared_preferences, go_router, file_picker, web_socket_channel, http, media_kit (VLC-based video player)
-Backend: FastAPI, SQLite, YOLOv8/11/26, ONNX, DeepSORT, EasyOCR, OpenCV, FFmpeg, MediaMTX
+Backend: FastAPI, SQLite, YOLOv8/11/26, ONNX, DeepSORT, EasyOCR, OpenCV, FFmpeg, MediaMTX; notices by Gmail (app password) or an offline laptop mailbox; Supabase (online mode) + Firebase push
 Training Lab: Ultralytics, textual + textual-plotext (terminal UI), roboflow (dataset download, user's own key), psutil
-Custom AI Models: Real-ESRGAN / LPSRGAN (Image Enhancement), YOLO plate / helmet / cabin specialists
+Custom AI Models: Real-ESRGAN / LPSRGAN (Image Enhancement), YOLO vehicle / plate / helmet / cabin models
 
 CURRENT PHASE DEFAULT
 home_screen.dart currentPhase = 3 (Modern AI is the default focus)  [visualizer]
 
-DETECTION STATUS - BACKEND (Session 016; 20 violations registered in engine/violations/, one module each, with a test guard)
-zone rules (12)   counterflow (drawn zone or LEARNED flow), illegal_parking, restricted_lane, pedestrian_lane, illegal_turn, swerving, red_light (camera colour
-                  or SIMULATED light), disregarding_signs (per-sign zones), signal_light (heuristic, EXPERIMENTAL: may over-flag), illegal_u_turn,
-                  blocking_intersection, crossing_solid_line                                                  -> rule + unit tests
-frame checks (3)  overloading (riders per motorcycle, vote), pickup_passengers, riding_outside_vehicle         -> rule + unit tests
-model checks (5)  no_plate (plate model, decided when the vehicle leaves), no_helmet (helmet model), no_seatbelt + distracted_driving + missing_side_mirror (cabin model;
-                  mirror still has NO verified mirror data: first data found 2026-10-25, not trained)           -> rule + fake-model tests
-New in Session 016 and NEVER seen on real footage: pickup_passengers, riding_outside_vehicle, illegal_u_turn, blocking_intersection, crossing_solid_line (legal wording TO CONFIRM).
-NO violation has been SCORED on real footage: the benchmark registry (benchmarks/registry.yaml) is EMPTY (`clips: []`); of 428 forensic tickets in the database only 4
-(all counterflow) were ever reviewed by a person. See DEFENSE READINESS below.
-"Why" boxes (engine/marks.py) show the exact part; the live overlay now draws them too ("Use for Live Monitor" work).
+DETECTION STATUS - BACKEND (Session 019; 25 violations in engine/violations/, one module each; a test guards the count)
+Two switches (engine/violations/base.py) decide if a rule needs a drawn zone: whole_frame = 13 rules use the whole picture when no zone is drawn (blocking_intersection, counterflow, double_parking,
+illegal_loading, illegal_parking, illegal_turn, illegal_u_turn, overtaking_on_right, restricted_lane, signal_light, swerving, tricycle_on_highway, truck_ban); needs_flow = 4 of them also need the
+learned traffic flow (blocking_intersection, counterflow, illegal_loading, illegal_parking).
+road rules   counterflow (drawn zone, learned flow, or flow from "Detect road"; recall fix 2026-11-19, never re-scored), illegal_parking (zone or NO PARKING signs / hydrant / corner / driveway reasons; blinking lights exempt;
+             one ticket per parked vehicle), restricted_lane (lane signs overlay, 7 presets; zone optional; default allowed = bus), pedestrian_lane (crosswalk zone or overlay),
+             illegal_turn (path watch + turn signs + banned turns), illegal_u_turn (path watch, no tracker-number jumps), swerving, red_light (camera colour or SIMULATED light),
+             disregarding_signs (per-sign zones), signal_light (heuristic, EXPERIMENTAL: may over-flag), blocking_intersection, crossing_solid_line (no ROI; lines optional / many / bendable;
+             footprint overlap; lines from the Road step count too), overtaking_on_right
+class rules  illegal_loading (bus / jeepney / tricycle / truck stopped in a no-loading zone or box signs), truck_ban (whole picture is the banned road unless a zone is drawn; ban hours;
+             time of the video from typed > screen OCR > file tag > name > day/night hint, ticket shows the source), tricycle_on_highway (no zone needed), sidewalk_driving (moving only, 1.5 s),
+             double_parking (EXPERIMENTAL)
+frame checks overloading (riders per motorcycle, vote, max 2; demo limit 1), passenger_outside (ONE rule replaced pickup bed / roof-hanging / kuliglig passengers on 2026-11-17)
+model checks no_plate (decided when the vehicle leaves), no_helmet (helmet model), no_seatbelt (cars + trucks), distracted_driving (extra, not in the thesis list),
+             missing_side_mirror (cabin model; NO verified mirror data: cannot work yet; the Labeller has a "Mirrors" target to make data)
+Incoming two-wheelers (bikes / tricycles coming toward the camera) are not judged for rear-plate rules; a wizard demo switch overrides (judge_incoming_two_wheelers).
+HOW MUCH WAS SEEN ON REAL FOOTAGE: very little. Most Session 019 rules were checked with scripted scenes, `flutter analyze` and syntax checks only (user rule: no testing, see below).
+Real-clip checks done by notes: solid line (1 flag per real clip after 3 passes), passenger_outside (real 4K jeepney clip), parking blink, counterflow recall (~50% before the 11-19 fix).
+SCORING: benchmarks/registry.yaml lists 87 clips / 2047 events (no_helmet 1121, overloading 733, counterflow 136, passenger_outside 28, tricycle_on_highway 19, crossing_solid_line 8, truck_ban 2),
+mostly public evaluation clips. Since 2026-11-22 the runner reads ONLY videos in A:/huli-kamote/benchmark-videos (other entries are ignored). The only saved report is trial-1 (2026-11-22,
+4 clips, 1.3 min): Caught 4, False alarms 4, Missed 0; no violation has the 10 events needed for a verdict. 22 violations are "not benchmarked yet".
+FIRST REAL FINDINGS: overloading recall 2% on 150 HELMET clips (14% at person cutoff 0.2): the cause is person detection, not the rule. no_helmet finds almost nothing on rear / top-down
+CCTV crops (8% of crops reach 0.4). Both need data, not threshold tuning.
 
-VIOLATION STATUS TABLE (VISUALIZER teaching phases - this is the educational app, NOT the backend)
-Format: violation | cat | p0_old_way | p1_concept | p2_setup | p3_modern_ai | notes
-Counterflow       | MC  | DONE       | DONE       | DONE     | DONE         | Ray-casting, flow vector dot product, pointPolygonTest ROI gating
-Illegal Parking   | MC  | DONE       | DONE       | DONE     | DONE         | Polygon ROI, Stationary frame accum (5.0s threshold)
-No Plate Number   | Car | DONE       | DONE       | DONE     | DONE         | End-to-End ANPR Pipeline
-Swerving          | EXT | DONE       | DONE       | DONE     | DONE         | Lateral jerk calculation
-Illegal Turn      | MC  | DONE       | DONE       | DONE     | DONE         | Trig angle gating
-No Helmet         | MC  | DONE       | DONE       | DONE     | DONE         | Geometric IoU, temporal voting
-Missing Side Mirror| MC | DONE       | DONE       | DONE     | DONE         | Sub-crop, Count < 2
-Overloading       | MC  | DONE       | DONE       | DONE     | DONE         | 80% overlap, Posture classification
-Red Light Running | Car | DONE       | DONE       | DONE     | DONE         | Dual-ROI spatial conjunction
-No Seatbelt       | Car | DONE       | DONE       | DONE     | DONE         | Tinted Window Override Gate
-Crosswalk Obstruct| Car | DONE       | DONE       | DONE     | DONE         | Speed=0 AND Light=RED
-Distracted Driving| Car | DONE       | DONE       | DONE     | DONE         | Cabin Specialist (phone detection)
-Over-speeding     | EXT | DONE       | DONE       | DONE     | DONE         | Perspective Transform, KPH
-MC = Motorcycle/Car, Car = Cars only, EXT = Extended. No visualizer work was done in Session 015.
+VIOLATION STATUS TABLE (VISUALIZER teaching phases - this is the educational app, NOT the backend; unchanged since Session 014)
+Counterflow, Illegal Parking, No Plate, Swerving, Illegal Turn, No Helmet, Missing Side Mirror, Overloading, Red Light, No Seatbelt, Crosswalk Obstruction, Distracted Driving,
+Over-speeding: all DONE in all four teaching phases (p0 old way, p1 concept, p2 setup, p3 modern AI). No visualizer work since Session 014. The built exe is old (the app warns).
 
 ACTIVE CHECKLIST
-See TODO.md at the root of the project for the master completion checklist covering the Python Backend, Admin Tools, and Flutter Frontend.
+See TODO.md at the root of the project; the defense papers are in docs/final_documents (CHECKLISTS.md, TO_UPDATE.md, EVALUATION_MASTERLIST.md, DEFEND.md).
 
-MODELS (Session 015) - one ACTIVE model per job, shown in the dashboard Models tab (GET /models/catalog)
-vehicles: yolo11_primary.onnx (stock COCO-trained, active)   helmet: helmet_specialist_train-2_20261005.onnx
-plate:    plate_specialist_train2_20260924.onnx (OLD data, not retrained)   cabin: cabin_specialist_train_20261013.onnx
-Scores below are Ultralytics VALIDATION-split numbers at imgsz 640 (the app feeds 320); the test split was never evaluated; NOT field accuracy.
-Saved best.pt is chosen by fitness = 0.1*mAP50 + 0.9*mAP50-95, not by max mAP50:
-  helmet  epoch 32/62   mAP50 0.978  mAP50-95 0.762  P 0.958  R 0.949
-  cabin   epoch 70/100  mAP50 0.788  mAP50-95 0.628  P 0.957  R 0.775  (just under the 0.80 target; no tinted-window / mirror data)
-  plate   epoch 82/100  mAP50 0.765  mAP50-95 0.333  P 0.778  R 0.741   (v1, trained on the old plate set)
-  vehicles: a run on the 6-class vehicle set is INTERRUPTED at epoch 23 of 30 (Continue resumes it); not deployed, the stock model is in use.
-  helmet run "train" (19/100) was killed by a backend reload and abandoned; "train-2" (finished, early stop at 62) is the real one.
-engine/model_catalog.py and lab_tui.py still show the max-mAP50 epoch (e.g. helmet 0.987): fix to use fitness.
+MODELS - one ACTIVE model per job, shown in the dashboard Models hub (versions per job, "Use this"; training no longer auto-deploys)
+vehicles: primary_anchor_train-4_20261111.onnx ACTIVE since 2026-11-11 (7 classes: motorcycle, car, bus, truck, person, tricycle, jeepney; its own validation split: best epoch 39/40,
+          mAP50 0.738, mAP50-95 0.531). train-3 (6 classes, 0.712 / 0.497) is kept, not active. A model without a `.classes.txt` next to it now shows a warning.
+          KNOWN: train-4 finds almost no people in traffic (best score 0.19), so a SECOND detector (stock COCO yolov8n.onnx) supplies people for the whole system (commit 9d09bf4);
+          motorcycles use a lower cutoff (0.25). It has not been compared with the stock model on a held-out real clip in the notes.
+helmet: helmet_specialist_train-2_20261005 (val mAP50 0.978)   plate: plate_specialist_train2_20260924 (v1, Vietnamese data, NOT retrained; val mAP50 0.765)
+cabin:  cabin_specialist_train_20261013 (val mAP50 0.788; no tinted-window / mirror data)
+All scores are each dataset's OWN validation split at imgsz 640 (the app feeds 320), NOT field accuracy. Saved best.pt is chosen by fitness = 0.1*mAP50 + 0.9*mAP50-95.
+engine/model_catalog.py and lab_tui.py may still show the max-mAP50 epoch: check.
+The input mismatch of Session 015 is FIXED (RGB + letterbox + whole vehicle + NMS, commit 2ae2d04). Plate reading runs in its OWN process (plate_service / plate_worker).
 
 BACKEND STATUS
-Tests at the end of Session 016 (all green): backend 284 passed (hulikamote_backend/tests, mirrors the source tree; the 3 stale tests were fixed and the tests that wrote
-into real folders were isolated, commit 0402c4e); training_lab 91 passed; dashboard `flutter test` 217 passed (2 skipped); `flutter analyze` on the changed folders: only
-old notes. Coverage / risk: docs/project_map/RISK_TABLE.md and docs/project_map/tests_index.json (rebuilt at wrap-up).
-Models (unchanged): vehicles yolo11_primary.onnx (stock COCO: NO tricycle / jeepney class), helmet_specialist_train-2_20261005, plate_specialist_train2_20260924 (v1, Vietnamese
-data, still not retrained), cabin_specialist_train_20261013. Best validation mAP50 from the run folders (each dataset's OWN validation split, not field accuracy): plate 0.77,
-helmet 0.99, cabin 0.80, 6-class vehicle set 0.68 (stopped at epoch 23, not deployed). Models are fed RGB + letterbox now (the Session 015 "input mismatch" is FIXED,
-commit 2ae2d04: plate found 7% -> 83% on held-out photos).
-New endpoints: POST /api/forensic/live-config, /settings/video/test, /video/status, /camera-profiles, /api/benchmark/* (tools/benchmark/api.py), set-plate, /ws status messages.
-Harvest helper (training_lab/harvest.py serve, started by the dashboard with pythonw.exe, stops after 30 idle minutes) speaks API 4: /api/session, /api/queue, /api/save,
-/api/skip, /api/collect, /api/pairs, /api/pair, /api/cars, /api/car, /api/cars/fill; the dashboard replaces an older helper by itself (/api/ping reports `api`).
+Tests: pytest collects 1224 backend tests (2026-11-30). Wrap-up run (2026-11-30, with coverage, 2 min 49 s): 1220 passed, 4 failed, 1 skipped. The 4 failures were seen but not investigated: tests/engine/test_marks.py::test_marks_only_drawn_while_violation_flagged_and_fresh; tests/routers/test_stream.py::test_websocket_video_feed_returns_json_frame (first message is 'buffer', test expects 'frame'); tests/test_cloud.py::test_without_settings_it_is_not_configured_and_refuses_to_call (got 'Cannot reach Supabase': the test may read the real backend/.env settings); tests/test_yolo_inference.py::test_small_people_mode_adds_people_from_tiles_only (1 != 1+6). Fix or update them first.
+Dashboard / app / training_lab tests were NOT re-run at wrap-up (user rule: no testing). Last known: dashboard 284 pass (2026-10-29), app 114 pass (2026-11-01), training_lab 91 pass (2026-10-27);
+the Forensic and Live Monitor screens changed a lot since (some old widget tests may fail).
+Backend start: from the dashboard sidebar Backend tile (starts uvicorn WITHOUT --reload, `hulikamote_backend/backend_run.log`), or `venv/Scripts/python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000`.
+Code edits need "Force restart" in that tile. The backend listens on 0.0.0.0 so a phone can reach it.
+Harvest helper (training_lab/harvest.py serve, pythonw.exe, stops after 30 idle minutes) is at API 9; the dashboard replaces an older helper by itself.
 
-DEFENSE READINESS (strict assessment, 2026-10-27; verified in the repo, not guessed)
-1. No accuracy numbers on real footage for ANY violation (registry empty; 4 of 428 tickets reviewed). The model scores above are validation-split numbers.
-2. Plate reading on the user's local clip is weak: crossing clip 9db131ee (Zamboanga, 4K, wide angle, rain): 4 of 61 tickets had a plate read at all. Plate model = Vietnamese v1.
-   The live config (camera_config.json) has plate_format uk_standard: set ph_standard for a local demo.
-3. Local evidence is thin: only ONE local clip is confirmed (9db131ee, same clip as 0c0363de); the analyses with readable plates (0a51c09e, 1b4be534, 39cda55b, 6ca9224e,
-   7ce549fd, e8f42772) are UK footage (the same clip re-run). The project's own clip rules say no heavy rain in the main test set.
-4. Promised in docs/PROJECT_CONTEXT.md but NOT in the code (searched backend, app, dashboard): SMTP email notices, privacy masking (RA 10173), demerit points.
-   Push notifications (Firebase) and the appeals screen exist. Decide: implement small versions or reword the scope WITH team approval.
-5. 20 violations coded, none scored; the two no_helmet analyses (09879f31, 29d417a9) produced 0 tickets (unknown whether the clips had violations).
-6. Live demo never rehearsed: "Use for Live Monitor" not tried by hand, no phone / RTSP rehearsal, no 30-minute stability run.
-7. Traps: the wizard defaults to ByteTrack (leaves 58% of detections untracked): always choose DeepSORT (live config is DeepSORT). COCO detector has no tricycle / jeepney class.
-8. Legal bases TO CONFIRM (4 violations, penalty figures unverified); 34 commits exist only on this laptop (dev is 34 ahead of origin/dev); Firebase key NOT rotated and still
-   in remote history; this handover, the deck and the project maps were stale before this wrap-up.
+DEFENSE READINESS (re-assessed 2026-11-30 from the repo and notes; the 2026-10-27 list is in the archived handover)
+1. REAL ACCURACY: still almost none. See SCORING above: one 4-clip report, no violation with 10 events. Claim only violations with ~10+ real events; say "implemented, not scored" for the rest.
+2. PLATES: model is still the Vietnamese v1. Plate reading was rebuilt (own process, re-read tools, vote, privacy gate) but the read rate on local clips was NOT re-measured. Set plate_format ph_standard.
+3. PROMISED FEATURES, now built: demerit points (1 confirmed ticket = 1 point, derived on read, no invented legal weights), plate -> owner registry (made-up demo plates), notices by Gmail or the
+   offline laptop mailbox, PII blur at save time (engine/privacy.py), officer Appeals page, phone portal (plate sign-in, appeals, demerit card, notices), Supabase online mode + push.
+   NOT proven here: a real Supabase project (the user must paste keys; the "Test cloud" button is the proof), real Gmail send, FCM delivery, the APK on a real phone, the camera app on a phone.
+   Blur does NOT cover photos saved before 2026-10-31, forensic evidence_replay.mp4, or uploaded originals.
+4. LIVE DEMO: still not rehearsed by the notes. The Live Monitor was rebuilt (first visit = "Set up violations" only; setup wizard with frame picker, Detect road, saved roads, sign overlays;
+   flow arrows + Reverse flow demo switch; live box sync with Forensic; upload / file card; Connect phone; timeline + pause / replay + "Save this run"; demo replay; early release with a Holding tab).
+   Everything in that list was built to the user's spec and checked by analyze / scripts only: the USER checks each step.
+5. LEGAL BASES TO CONFIRM: signal light (hand signals, motorcycles exempt), red light / disregarding signs (JAO 2014-01 + local codes), side mirror (LTO AO AHS-2008-015), tricycle ban
+   (DILG MC 2020-036 / 2023-195, Zamboanga caveat), truck-ban hours (real Zamboanga hours NOT known), sidewalk, double parking, overtaking on the right, loading. Fines from news are unverified.
+6. BACKUP: dev is 25 commits ahead of origin/dev (2026-11-27 .. 2026-11-29). v0.0.93 (2026-11-27) is pushed to the private repo AND ../huli-kamote-public. Firebase key rotation is NOT confirmed
+   and the key is still in remote git history (hulikamote_backend/firebase-service-account.json, project hulikamote-001; the file itself is untracked since bb61819).
+7. The evaluation by one LTO officer was due 2026-11-02: no notes say how it went. Ask.
+8. Traps: the wizard default tracker was ByteTrack (58% of detections untracked): choose DeepSORT. Missing Side Mirror cannot work. Signal light is experimental.
 
 KNOWN ISSUES AND QUIRKS
 - **[CRITICAL] Memory Rule:** Never implement new modules or execute training runs without explicit instruction from the user. (Wait for commands after fixes).
-- **Do not edit anything under hulikamote_backend/ (or pip install into its venv) while a training started from Training Studio is running.**
-  The backend runs uvicorn --reload: any write there restarts it and kills Studio-started trainings (Session 015 lost a training this way).
-  Trainings started from the terminal Training Lab (lab_tui.py) or with Continue run detached and survive. Check first:
-  Get-CimInstance Win32_Process for train.py / uvicorn.
-- **Model input mismatch: FIXED 2026-10-24 (commit 2ae2d04).** The specialists are fed RGB + letterbox + the whole vehicle box, with NMS (plate found 7% -> 83%). The plate
-  model itself is still the old Vietnamese-data v1: retrain it (harvest the plate pictures first); re-run `harvest.py probe-input` to compare.
-- **Backend patches stall_fix and plate_edit are APPLIED** (711737f, a025da8, 2026-10-24); tools/pending_patches is history. Review "Save plate" works (set-plate).
-- **Training data is NOT Zamboanga and mostly not Philippine (checked 2026-10-13; the 2026-10-25 dataset library merged more Roboflow sets, see datasets/CATALOG.md):** plate sets are
-  grayscale parking-barrier photos with Vietnamese plates; helmet / cabin sets are mostly foreign stock-like photos. Never call them Philippine or Zamboanga without
-  qualification. Real accuracy needs the user's own footage (harvest loop). The only local clip so far is 9db131ee.
-- **No plate-to-owner registry:** users are keyed by driver's licence number; a plate never matches, so Confirm notifies nobody. The review
-  screen says so. Needs a plate_no on users + demo plates. User: "we'll handle the sending later".
-- **Studio's Start button trains inside the backend** (dies on a backend reload): use the terminal Training Lab or Continue.
-- **Forensic Analyzer was rebuilt by a parallel session** (12k lines, widget-tested only). The old monitoring/forensic_* files are deleted.
-  Re-verify all 14 violations through the new wizard on real clips (zones, arrows, stop lines, light box, sign type).
-- **Signal-light rule can over-flag:** RA 4136 s44 accepts hand signals and s34(f) exempts motorcycles from signal lights. Legal basis for red light /
-  disregarding signs is JAO 2014-01 + MMDA/LGU codes (RA 4136 has no general "obey signals" rule); side mirror is LTO AO AHS-2008-015.
-  Fines quoted from news are unverified. NCAP: Supreme Court TRO Aug 2022, partly lifted May 2025, petitions dismissed as moot mid-2026
-  without ruling on validity. Details are in the Progress Report deck (Appendix E).
-- **ReID (2026-10-27):** the Studio's Car Matching trainer (scripts/train_reid.py) now judges on CARS IT NEVER SAW (its old check scored held-out photos of the trained cars, where
-  the old model already gets 98.6%, so it could never deploy a better model). It AUTO-DEPLOYS when it passes (+2 points rank-1, mAP not lower, 8+ cars): keeps ckpt_original.t7 and a
-  timestamped backup next to ckpt.t7; restart the backend after. Evidence: training_lab/experiments/reid/RESULTS.md (same cameras, new cars: rank-1 76.7 -> 85.3%; a different road: no gain).
-  File ONE analysis per clip (re-runs of a clip repeat the same cars and would teach "one car = several cars"). Harvest > Same car? > "Rest are fine" files the unopened cars.
-  The Market-1501 script hulikamote_backend/engine/deep_sort/deep/train.py is broken (crashes on non-64x128 pictures; NameError after epoch 1 without --resume): NOT fixed, it sits under
-  hulikamote_backend. `harvest.py reid-export` makes its input if ever needed. scripts/reid_ab.py (jump counter) was only smoke-tested: the one kept clip's cars were trained on.
-- **Keep the uploaded video** (wizard switch) is needed for the Vehicles tile, missed-vehicle pictures and reid_ab.py; only 2 analyses kept theirs. Cars only get photos when ticketed.
-- **GPU:** the laptop RTX 3050 runs at 337 of 2100 MHz under load (SW power cap), so trainings are slow (a ReID epoch of 800 photos ~30 s). Windows "Best performance" should help.
-- **Another session's work was in the tree at wrap-up (NOT committed, not mine):** decision_panel.dart (CodeInspectorTooltip), hulikamote_dashboard/lib/core/widgets/, test/core/widgets/
-  ("Explain on hover", TODO step 3). Never commit them from a harvest / ReID session.
+- **Force restart / any write under hulikamote_backend kills a training started from Training Studio** (Studio's Start trains inside the backend). Trainings from the terminal Training Lab
+  (lab_tui.py) or with Continue run detached and survive. Check first: Get-CimInstance Win32_Process for train.py / uvicorn. Never pip install into the backend venv while one runs.
+- **Another session's work is in the tree and NOT committed (not mine):** hulikamote_backend/routers/forensic.py (8 lines) and
+  hulikamote_dashboard/lib/features/forensic/presentation/widgets/plate_reads_panel.dart (rework). Local state also stays uncommitted on purpose: hulikamote_backend/camera_config.json,
+  hulikamote.db, live_record.json, training_lab/scripts/export_ocr.py (old), training_lab/runs/mirror_probe/ (scratch), docs/project_map/.
+- **Detection is the weak link, not the rules** (overloading, no_helmet): the next gain is data from the user's own footage (Harvest > Helmet, rider counter, plates), not thresholds.
+  HELMET public clips are evaluation only: never train on them.
+- **ByteTrack default (wizard):** use DeepSORT. Tracker numbers JUMP between vehicles: track_guard (strict same-vehicle gate: behind / ahead / sideways / size / colour) starts a new ledger
+  (#1,000,000+) on a jump; live track numbers restart each run, so NEVER look a live ticket up by track_id alone.
+- **External drive A: (Seagate)** dropped off USB twice during a clip pull (NTFS delayed-write failures). Verify clips before trusting them; do not run chkdsk /f first.
+  Benchmark videos are read only from A:/huli-kamote/benchmark-videos.
+- **Plate process:** env HK_PLATE_PROCESS=0 (inline), HK_PLATE_GPU=1 | 0 | auto, HK_PLATE_THREADS, HK_PLATE_IDLE_S, HK_PLATE_JOB_TIMEOUT_S, HK_PLATE_GPU_MEM_MB; log hulikamote_backend/plate_worker.log.
+  HK_PIPELINE_OVERLAP=0 turns the detect / judge overlap off. A step timer logs every 5 s and /settings/live/timing shows it.
+- **Training data is NOT Zamboanga and mostly not Philippine:** plate sets show Vietnamese plates, helmet / cabin sets are foreign stock-like photos. Never call them Philippine without
+  qualification. The train-3 / train-4 vehicle models were trained on mixed-country photos plus some harvest.
+- **Photos of confirmed tickets go into notices unblurred if saved before the blur existed**; new photos are blurred (head of every person, other vehicles' plates; the violator's plate stays).
+- **Online mode:** Confirm email must be OFF in Supabase (plate sign-in uses a made-up e-mail `<plate>@plates.hulikamote.app`). Service key only in backend/.env, never in chat or git.
+- **Docs paths:** see WHERE THINGS ARE. The tracked copy of the project map at docs/agentic_workflows/project_map is OLD (2026-11-01); the live one is docs/project_map (untracked).
 - **Windows: os.kill(pid, 0) TERMINATES the process.** Use psutil.pid_exists(pid).
-- **Disk:** evidence photos reached ~27 GB in Session 014 (cleared). Each evidence frame now also saves a clean wider crop (for the harvest tool),
-  so disk use per flagged car went up. Still no retention rule / Storage panel.
-- **Launcher entries (Progress Report, Visualizer) only work from a repository checkout**, not from a packaged install. The built visualizer
-  exe was dated Sep 11 (the app warns when it is older than the source).
-- **Dataset Viewer (Sessions 017-018):** Datasets opens natively in the dashboard, About renders the card as Markdown, and Relabel provides crop review, confirmed bulk changes, undo, and a card-stale/regenerate flow. Python and Flutter tests pass. Hand-test the full workflow against real `primary_anchor` data only when training is idle; suspected-mislabel ONNX review remains a possible later step.
-- **Cleanup candidates (safe to delete; the permission guard blocked my delete, so left for the user):** repo-root `runs/` (17 MB, created when
-  a plate resume was started from the wrong folder), `k_dev/datasets/coco8/` (same cause, outside the repo), `training_lab/train|valid|test|data.yaml|
-  README.dataset.txt|README.roboflow.txt` (a rejected Roboflow download: 21 "no helmet" labels). All are git-ignored now.
-- **Local state deliberately NOT committed:** hulikamote_backend/camera_config.json, hulikamote.db, training_lab/scripts/export_ocr.py (uncommitted
-  changes from before Session 014), docs/read_later/ (the user's notes).
-- **ONNXRuntime & CUDA Mapping:** `onnxruntime-gpu>=1.30.0` has dropped support for CUDA 12.x out-of-the-box on Windows. Peg to `onnxruntime-gpu==1.26.0` to maintain PyTorch `cu121` parity.
-- **BasicSR vs Torchvision Failure:** Standard `basicsr` crashes on newer torchvision. Must instantiate `RRDBNet` PyTorch `nn.Module` manually inline to export ESRGAN `.pth` to `.onnx`.
-- **Flutter UI Quirks:** Modifying a parent StatefulWidget's variables (like `_tickets` or `_controller`) from a secondary tab breaks tab-isolation. History playback must be handled via distinct routes (`Navigator.push`) with their own `State` classes to prevent wiping out the user's primary workspace.
-- **Tests that touch real files:** tests/test_model_upload.py rewrites the real models/ folder, and tests/test_stream.py rewrites models/active_model.txt;
-  the app tests also rewrite the tracked test_hulikamote.db. After a manual run: `git checkout -- hulikamote_backend/models/active_model.txt hulikamote_backend/test_hulikamote.db`
-  (NOT the whole models/ folder: model_manifest.json is the deployed-model pointer). build_map.py restores `hulikamote_backend/models` from git, so commit
-  model_manifest.json before a map rebuild. Fix the tests to use temp dirs.
+- **Disk:** evidence photos reached ~27 GB in Session 014 (cleared). A "Where photos are kept" card (Live Setup) lets the user choose the folder. Still no retention rule / Storage panel.
+- **Launcher entries (Progress Report, Visualizer) only work from a repository checkout.**
+- **ONNXRuntime & CUDA Mapping:** `onnxruntime-gpu>=1.30.0` has dropped CUDA 12.x on Windows. Peg `onnxruntime-gpu==1.26.0` (PyTorch `cu121` parity).
+- **BasicSR vs Torchvision Failure:** standard `basicsr` crashes on newer torchvision; build `RRDBNet` by hand to export ESRGAN `.pth` to `.onnx`.
+- **Flutter UI Quirks:** changing a parent StatefulWidget's variables from a secondary tab breaks tab isolation; use distinct routes (`Navigator.push`) with their own State.
+- **Tests that touch real files:** the upload / model-switch / DB tests now use temp folders (Session 016). After a manual run you can still put back: `git checkout -- hulikamote_backend/models/active_model.txt hulikamote_backend/test_hulikamote.db`
+  (NOT the whole models/ folder: model_manifest.json is the deployed-model pointer). build_map.py restores `hulikamote_backend/models`, so commit model_manifest.json before a rebuild.
 - **Windows import-order quirk:** importing onnxruntime before torch breaks torch's cuDNN DLL (WinError 127). tests/conftest.py imports torch first.
-- **Backslashes get eaten in Bash heredocs** run through this tool (regex/escape bugs happened again in Session 015). Use the Write/Edit tools or a script
-  file for anything with backslashes. PowerShell blocks `rd /s /q` style commands.
-- **Slow Windows filesystem:** recursive ls/find/du over backend/snapshots or venv hangs. Use targeted paths or .NET EnumerateFiles. Counting ~30k dataset files takes minutes.
-- Live Monitor config (camera_config.json) is local state rewritten by "Send to Live Monitor".
-- ReID training needs >=5 cars with 2+ photos (8+ to be allowed to deploy, 30+ recommended); datasets/reid has about 20 filed cars (2026-10-27). plate_ocr has 42 corrections. The OCR trainer cannot run as installed
-  (EasyOCR's pip package has no trainer; PaddleOCR training tools missing).
-- The thesis PDF (docs/files/CH1-3-REVISED-new-2.pdf) could not be read in Session 014/015 (no PDF tool). Read it for metrics/scope when possible.
+- **Backslashes get eaten in Bash heredocs** run through the tool. Use Write / Edit or a script file. PowerShell blocks `rd /s /q` style commands.
+- **Slow Windows filesystem:** recursive ls / find / du over backend/snapshots or venv hangs. Use targeted paths.
+- **ReID:** deploys only if it beats the current model on cars it never saw (8+ cars). 96x192 input is the only proven gain; harvester finalized (168 cars, candidate 88.7%, NOT deployed; ckpt.t7 is stock).
+  The Market-1501 script hulikamote_backend/engine/deep_sort/deep/train.py is broken (not fixed).
+- The thesis PDF (docs/final_documents/FINAL-PROPOSAL*.pdf) could not be read by earlier sessions (no PDF tool).
 
 DESIGN RULES LOCKED IN
-- **Tracker box format (Session 014):** engine/tracker.py sends CENTER [cx,cy,w,h] boxes to DeepSort.update. Hyperparameters locked: do not tune. If tracking
-  must improve, replace the ReID model.
-- **One dataset root:** every training dataset lives under training_lab/datasets/. Public sets are merged in by scripts/fetch_datasets.py from
-  configs/datasets_manifest.yaml (files named <id>__*, git-ignored). A photo that is in train AND val/test is moved into train automatically.
+- **Tracker box format (Session 014):** engine/tracker.py sends CENTER [cx,cy,w,h] boxes to DeepSort.update. Hyperparameters locked: do not tune. If tracking must improve, replace the ReID model.
+- **One dataset root:** training_lab/datasets/. Public sets merge in by scripts/fetch_datasets.py from configs/datasets_manifest.yaml (files named <id>__*, git-ignored). Standard layout images/{train,val,test}.
 - **ReID data = review decisions; plate_ocr = Pop Quiz corrections; harvest_inbox = harvested pictures** (all git-ignored, local).
-- **Review lives inside the evidence frames.** Confirm records the violation but notifies nobody yet (no plate registry).
-- **Pending vs final decisions (Session 015):** a suspicion is only PENDING while the vehicle is on screen (ledger.pending); it becomes a ticket in
-  decide_end_of_track / finalize_all when the vehicle leaves or the video ends. No Plate works this way (a plate found later clears it and deletes the
-  photos taken for the suspicion). Model-based checks (helmet, seatbelt, phone, mirror, overloading) use ledger.vote over recent looks, never a single frame.
-- **Marks follow the vehicle:** engine/marks.py stores boxes relative to the vehicle box, shows them only while the violation is flagged/pending and fresh
-  (3 s); red (violation) boxes are drawn last. Live monitoring does not draw them: det.marks is set on the detection, but routers/stream.py
-  builds the live JSON field by field and does not include it (add it there, then draw it in the Flutter overlay). While a No Plate suspicion is pending
-  the live overlay label reads "no_plate?" (display only; live tickets still come only from the end-of-track queue).
-- **One active model per job** (vehicles / helmet / plate / cabin), switched in the Models tab. Deployed models go to their category folder and
-  model_manifest.json. Forensic analysis uses the active vehicle detector unless the wizard names one. Plate model: chosen per analysis, default = active.
-- **Pause = stop the training process, Continue = Ultralytics resume from weights/last.pt** (the unfinished epoch restarts). A finished run
-  (last.pt epoch = -1, including early-stopped) cannot be resumed. State is read from runs/<model>/<run>/results.csv + last.pt (scripts/run_state.py).
-- **Harvest tool rules (training_lab/harvest_tool/README.md):** never writes inside hulikamote_backend; never touches a dataset while that model
-  trains; never uploads; a human checks every picture; benchmark clips are protected with `harvest.py protect <task_id>`; frames of one car stay on one
-  side of the train/val split; the test split is never written. Add a violation = one row in ROUTES (collect.py). Rule-only violations are not harvested.
-- **Polling:** dashboard timers use VisiblePoller (follows page visibility). Backend endpoints that are polled must be plain `def` or run in a thread and must
-  never return a whole training log.
-- **2D BBox Spatial Projection:** Vehicle mapping is strictly anchored at the bottom-center of the bounding box (`cy = y + h`) to map the tires to the 2D pavement polygons drawn in the UI.
-- **Evidence Throttler Safety:** `pipeline.py` evidence capture is throttled, but it MUST guarantee a snapshot on Frame 1 (`_evidence_counter == 1`).
-- **Harvest (Session 016):** per analysis (Review | Harvest), one picture at a time, full screen; tiles = Plates / Helmets / Cabin / Vehicles (primary_anchor frames from the kept video) /
-  Same car? (cars one by one + quick look-alike questions). Missed vehicles (no ticket) come from the same frames. `COLLECT_VERSION` (collect.py) makes older analyses gather once more.
-  The enforcer's right panel is only the plate fix ("Send plate"). Corrections go to datasets/reid exactly like the review screens write them; tickets never change.
-- **Simulated traffic light:** red-light zones in "Virtual light" mode follow a timer cycle (red start, red/green/yellow seconds); the light and a countdown
-  are drawn on every result-video frame and evidence photo; the stop line is drawn in the light's colour.
-- **Dataset Viewer:** the dashboard owns the native browsing UI; the Python helper remains the single authority for indexing, safe writes, quarantine, and undo. Do not open the system browser from the Datasets side-nav entry.
+- **Review lives inside the evidence frames.** Confirm records the violation, writes a notice (e-mail / mailbox / cloud) to the plate's owner if the registry knows the plate.
+- **Pending vs final decisions:** a suspicion is PENDING while the vehicle is on screen; it becomes a ticket when the vehicle leaves or the video ends. EARLY RELEASE (Session 019): some tickets
+  are released while the video runs (illegal parking about 3 s after the flag); photos set aside wait in a Holding tab. Model checks use ledger.vote over recent looks, never one frame.
+- **Marks follow the vehicle** (engine/marks.py), only while flagged / pending and fresh (3 s); the live overlay draws them too, with violation NUMBERS (V7) and a code guide on the live picture.
+- **One active model per job** (vehicles / helmet / plate / cabin), switched in the Models hub; deployed models go to their category folder + model_manifest.json.
+- **Pause = stop the training process, Continue = Ultralytics resume from weights/last.pt.** A finished run cannot be resumed.
+- **Harvest tool rules (training_lab/harvest_tool/README.md):** never writes inside hulikamote_backend; never touches a dataset while that model trains; never uploads; a human checks every
+  picture; benchmark clips are protected (`harvest.py protect <task_id>`); frames of one car stay on one side of the split; the test split is never written.
+- **Polling:** dashboard timers use VisiblePoller; polled backend endpoints must be plain `def` or threaded and never return a whole log.
+- **2D BBox spatial projection:** vehicles are anchored at the bottom-centre of the box (`cy = y + h`). Solid-line rule uses the footprint (motorcycle bottom centre, others lower corners).
+- **Evidence throttler:** `pipeline.py` evidence capture is throttled but MUST guarantee a snapshot on frame 1.
+- **Simulated traffic light:** red-light zones in "Virtual light" mode follow a timer cycle; the light and a countdown are drawn on every result frame and evidence photo.
+- **Dataset Viewer:** the dashboard owns the native UI; the Python helper is the single authority for indexing, safe writes, quarantine and undo.
+- **People come from a second detector** (stock COCO yolov8n) for the whole system; traffic model train-4 is not trusted for people. Tiles (`use_sahi` small_people) must be set on every pipeline start.
+- **Track guard / one ticket per vehicle:** parking keeps a held ledger (25 s) + registry (120 s) so a parked car gets one ticket; path-based rules (turn, U-turn, solid line) cut a path where the tracker number jumps.
+- **Demerit = derived on read** (1 confirmed ticket = 1 point); rejecting a ticket undoes it. No weights or thresholds are invented (the thesis defines none).
+- **Privacy at save time:** blur happens BEFORE a photo is written and fails closed (nothing saved on error); detection runs on the original frame in memory.
+- **Plate registry uses made-up demo plates only** (ABC 1234, DEF 5678, GHI 9012). Real plates never go into seed data.
+- **User's save rule:** save user marks / labels / slices to disk from the first version; never say "restart" while unsaved work sits in memory (the Trimmer lost slices once).
+- **Working rules from the user (2026-11):** ALWAYS WORK ON `dev`, never another branch, never push unless asked; merge finished work into dev yourself; do not run or write tests unless asked
+  (one quick `flutter analyze` / syntax check is allowed); write replies in ASD-STE100 simple English, very few words, visual first.
 
 PROJECT MAPS (use these to orient FAST instead of reading many files)
-- docs/project_map/ (in this repo, graphify + coverage): GRAPH_REPORT.md = hubs/groups, RISK_TABLE.md = files that are connected but under-tested,
-  graph.html = interactive map, graph.json = the data behind it. ASK IT: python tools/project_map/ask.py explain|path|query "<exact name>"
-  (see CLAUDE.md at the repo root; explain/path are precise, query only works with exact names; it cannot link Flutter to Python).
-  The wrap-up (ORCHESTRATION_END step 6) rebuilds it automatically: python tools/project_map/build_map.py (graphify lives in ~/.graphify_env).
-- Project Mapper (feature -> action -> code, with a replay of what really runs): lives OUTSIDE this repo at ../project_mapper
-  (k_dev/project_mapper, its own git repo). Open ../project_mapper/outputs/huli-kamote/index.html. Rebuild: cd ../project_mapper && python pm.py huli-kamote.
-  DO NOT edit ../project_mapper during HULI-KAMOTE work; it only reads this project.
+- docs/project_map/ (graphify + coverage, built by tools/project_map/build_map.py): GRAPH_REPORT.md, RISK_TABLE.md, graph.html, graph.json. ASK IT:
+  python tools/project_map/ask.py explain|path|query "<exact name>" (CLAUDE.md at the repo root). It cannot link Flutter to Python.
+  The folder is UNTRACKED on purpose (the user told the git script to skip docs/project_map). The wrap-up rebuilds it but does not commit it. The old tracked copy at
+  docs/agentic_workflows/project_map is from 2026-11-01: ignore it.
+- Project Mapper (feature -> action -> code): OUTSIDE this repo at ../project_mapper (own git repo). Open ../project_mapper/outputs/huli-kamote/index.html.
+  Rebuild: hulikamote_backend/venv/Scripts/python.exe ../project_mapper/pm.py huli-kamote. DO NOT edit ../project_mapper during HULI-KAMOTE work.
+- docs/code_city (3D code review side project) and docs/documentation_site (generated with tools/doc_site; rebuild after code / data changes) are separate helpers.
 
-BRANCHES (Session 017)
-Work continues on local `dev` (fast-forwarded to nekolaiv/module-split on 2026-10-27; module-split is kept as is). `main` is only the initial commit. 41 commits since the Session 015
-wrap-up plus the native Dataset Viewer commit 7e91831, in small conventional commits. NOTHING is pushed: dev is 34 commits ahead of origin/dev (last push base 3fe1e4f, 2026-10-24). Push (or copy the
-repo to a second drive) before the defense. The Session 015 stacked branches are merged history.
+BRANCHES AND GIT (Session 019)
+Everything is on local `dev` (rule: always work in dev). `main` was synced by tools/git_workflow.py with the public copy. Latest tag v0.0.93 (2026-11-27). dev is 25 commits ahead of origin/dev.
+One-command workflow from the repo root: `hulikamote_backend/venv/Scripts/python.exe tools/git_workflow.py --skip docs/project_map` (`--dry-run` first; it groups work into feature branches, merges into
+dev, tags, pushes the private repo and syncs ../huli-kamote-public). Run it only when the user asks to push. It always leaves out camera_config.json, hulikamote.db, files > 5 MB, and untracked
+folders with 300+ files.
 
 NEXT TASK FOR INCOMING BUILDER
-USER GOAL (Session 018): add a Relabel tab inside the native Dataset Viewer for correcting wrong YOLO classes. The feature and automated tests are complete; validate it on real local data only with explicit care.
-1. **Dataset Viewer validation:** start the native dashboard service and hand-test crop review, previews, confirmed relabel, undo, card regeneration, and Gallery filtering against `primary_anchor`. Check training status first; do not make real label edits without the user's explicit approval.
-2. **Optional later step:** ask before implementing ONNX-based suspected-mislabel review; it was described as a possible second release, not part of this implementation.
-3. **Defense readiness:** ask how many days remain, then prioritize the existing list below to fit. WAIT FOR EXPLICIT INSTRUCTION before starting unrelated features (user rule).
-4. **Today:** back up (push dev or copy the repo + datasets to another drive); rotate the Firebase key (Google Cloud console, project hulikamote-001: new JSON key over
-   hulikamote_backend/firebase-service-account.json, then delete the old key); set plate_format ph_standard in the live config; always choose DeepSORT.
-5. **Real numbers (the long pole):** 3 local clips (the rainy crossing 9db131ee + 2 new dry-daytime fixed-camera clips, 30-60 s, 3-8 m high), each analyzed with DeepSORT and
-   "Keep the uploaded video"; in the Benchmark tab add each clip, write what really happens, protect it, run. Claim only violations with ~10+ real events; say
-   "implemented, not scored" for the rest. Tune thresholds from the Caught / False alarms / Missed results.
-6. **Plates:** Harvest > Plates on the local clip (draw the boxes), retrain the plate model in the Studio (Quick), report read rate by vehicle size, consider a closer camera for the demo.
-7. **Decide the promised-but-missing features** (SMTP email, RA 10173 masking, demerit points): build small versions (masking = blur plates in violator-facing views; a demerit
-   counter per plate; email can be a stub next to push) or reword PROJECT_CONTEXT scope with the team's approval. Do not leave it silent.
-8. **Live rehearsal twice** (follow the exact-steps list given to the user), a 30+ minute stability run, phone / RTSP rehearsal, recorded fallback. Remember the live config.
-9. **ReID:** file the cars (Harvest > Same car? > Rest are fine, one analysis per clip), train in the Studio (Quick), then run scripts/reid_ab.py on a NEW clip from the same camera.
-   Optional idea the user liked: re-mark each car's box in a kept video (ground truth for ReID training AND real ID-switch counts) and let one entry hold 3+ cars (today all
-   marked photos become ONE other car).
-10. **Paper work:** paste docs/THESIS_REVISIONS.md, confirm the TO-CONFIRM legal items with the adviser, update the deck with the real numbers and limitations.
-11. **Housekeeping:** refresh docs/HANDOVER.md + SESSION_LOG.md + project maps at the end; the Explain-on-hover work of the other session; tricycle / jeepney detection (deploy the
-   6-class vehicle model only after testing it on the local clip); cleanup candidates listed above.
+USER GOAL (Session 019): none was stated at wrap-up. The last work areas were: polishing violations one at a time (counterflow, parking, restricted lane, solid line, loading),
+the Live Monitor (setup wizard, road detection, plates, replay), benchmark labelling in the Trimmer, video harvest, and the defense papers. ASK for the goal and the defense date first.
+WAIT FOR EXPLICIT INSTRUCTION before starting a feature (user rule). Suggested order (confirm with the user):
+0. **Housekeeping (nothing may train):** Force restart the backend (Backend tile) so it runs the latest code; ask the owner of the plate_reads_panel / forensic.py work to commit it;
+   when the user says so, push dev (25 ahead) with tools/git_workflow.py; rotate the Firebase key; delete the cleanup candidates the user agrees to.
+1. **Hand-check the Live Monitor list** (DEFENSE READINESS item 4) with the user, one step at a time, and fix what fails before anything new.
+2. **Real numbers (the long pole):** label more clips with Trimmer > "Label for benchmark" (videos must be in A:/huli-kamote/benchmark-videos), protect them, run the Benchmark tab, tune thresholds from
+   Caught / False alarms / Missed. Aim for 10+ real events per violation you want to claim. Zone rules still need their zone drawn in the Forensic Analyzer / setup preset.
+3. **Fix the detection causes:** helmet and rider counting (harvest ~300-500 CCTV riders: Harvest > Helmet; consider counting riders with the helmet model's boxes), plate retrain on harvested plates,
+   compare train-4 with the stock vehicle model on a held-out real clip, mirror / tinted-window data, a sign detector if the sign finder is to be used.
+4. **Prove the promised features once:** a real Supabase project (user keys), a real Gmail send, FCM push, the APK on a phone, the camera app on a phone, then a live rehearsal twice and a 30+ minute run.
+5. **Paper work:** docs/final_documents/TO_UPDATE.md, docs/maybe_useful_files/THESIS_REVISIONS.md, confirm the TO-CONFIRM legal items with the adviser, update the deck with real numbers and limits.
+   The LTO evaluators' part (FURPS / SUS form, 2-3 people) is separate from the technical benchmark.
+6. **Backlog:** Storage panel + retention rule, plate / owner registry with real data handling review (RA 10173), packaging (installers or one start script), operator authentication,
+   SQLite backup, tricycle / jeepney check on real clips, visualizer refresh, signed Windows builds.
 
 SESSION LOG HISTORY
-See docs/SESSION_LOG.md
+See docs/agentic_workflows/SESSION_LOG.md

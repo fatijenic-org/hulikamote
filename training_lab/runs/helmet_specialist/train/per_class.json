@@ -1,0 +1,16 @@
+{
+ "split": "test",
+ "map50": 0.392,
+ "classes": [
+  {
+   "name": "rider_with_helmet",
+   "score": 0.409,
+   "boxes": 800
+  },
+  {
+   "name": "rider_without_helmet",
+   "score": 0.375,
+   "boxes": 790
+  }
+ ]
+}

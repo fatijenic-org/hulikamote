@@ -5,6 +5,10 @@ Shared stopped-in-a-zone rule (stopped_in_zone.py) with a 3 s default limit on t
 
 Overlay crosswalks (engine/crosswalk_overlay.py) are for testing: the operator places a painted zebra crossing on the picture and it IS a crosswalk
 zone (drawn zones and overlay crosswalks can be mixed). They are drawn on the evidence photos and the result video, never written into the video.
+
+Detect mode (setting crosswalk_source = "detect"): an overlay crosswalk is only PAINTED INTO the picture (zone flag `detect_only`); the rule
+gets the crosswalks the finder sees in the picture (engine/crosswalk_finder.py), plus any zone drawn by hand. See engine/pipeline.py
+(_paint_detect_only, _get_scaled_rois).
 """
 from engine import crosswalk_overlay
 from engine.violations.stopped_in_zone import StoppedInZone
@@ -24,7 +28,14 @@ class PedestrianLane(StoppedInZone):
         if zone is not None and raw.get("overlay"):                    # a painted crosswalk: how it looks travels with the zone
             zone["overlay"] = raw["overlay"]
             zone["realistic"] = bool(raw.get("realistic", True))
+        if zone is not None and raw.get("detect_only"):                # detect mode: painted into the picture, never judged on directly
+            zone["detect_only"] = True
         return zone
+
+    @staticmethod
+    def detects(cfg) -> bool:
+        """True when this violation's wizard settings ask to find the crosswalks in the picture."""
+        return isinstance(cfg, dict) and cfg.get("crosswalk_source") == "detect"
 
     def from_wizard(self, cfg):
         zones = super().from_wizard(cfg)
@@ -38,9 +49,11 @@ class PedestrianLane(StoppedInZone):
                 zone["overlay"] = {"stripes": look["stripes"], "wear": look["wear"]}
                 zone["realistic"] = bool(paint.get("realistic", realistic)) if isinstance(paint, dict) else realistic
         extra = self._zone_extra({"classes": cfg.get("banned_classes")})          # same vehicle filter as a drawn zone
+        detect = self.detects(cfg)
         for crosswalk in crosswalk_overlay.usable(cfg.get("crosswalks")):
             zones.append({"coordinates": crosswalk_overlay.polygon(crosswalk), "time_limit": limit,
-                          "overlay": {"stripes": crosswalk["stripes"], "wear": crosswalk["wear"]}, "realistic": realistic, **extra})
+                          "overlay": {"stripes": crosswalk["stripes"], "wear": crosswalk["wear"]}, "realistic": realistic, **extra,
+                          **({"detect_only": True} if detect else {})})
         return zones
 
     def has_overlay(self, zone):

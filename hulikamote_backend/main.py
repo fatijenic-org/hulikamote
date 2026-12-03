@@ -23,8 +23,18 @@ from database import database, create_tables, run_migrations
 from store import seed_users, seed_registry
 from routers import stream, model, violations, notifications, auth, settings, forensic, training, feedback, demerit, registry, notify, mailbox, appeals, pair, trimmer, dev
 
-SNAPSHOTS_DIR = Path(__file__).parent / "snapshots"
-SNAPSHOTS_DIR.mkdir(exist_ok=True)
+import snapshot_location
+
+SNAPSHOTS_DIR = snapshot_location.root()          # this PC's snapshots folder, or the one the operator chose (snapshot_location.py)
+SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+class _SnapshotFiles(StaticFiles):
+    """/snapshots/...: the folder in use first, then this PC's own folder (photos saved before the location was changed)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.all_directories = [str(p) for p in snapshot_location.read_roots() if p.is_dir()]
 
 
 @asynccontextmanager
@@ -81,7 +91,7 @@ except Exception as exc:
     logging.getLogger("uvicorn.error").warning("Benchmark service not loaded: %s", exc)
 
 # Serve violation snapshot images at /snapshots/<filename>
-app.mount("/snapshots", StaticFiles(directory=str(SNAPSHOTS_DIR)), name="snapshots")
+app.mount("/snapshots", _SnapshotFiles(directory=str(SNAPSHOTS_DIR)), name="snapshots")
 
 
 @app.get("/")

@@ -11,6 +11,7 @@ import '../../domain/loading_signs.dart';
 import '../../domain/marking_shape.dart';
 import '../../domain/parking_reasons.dart';
 import '../../data/object_previews.dart';
+import 'sign_tile.dart';
 import '../../domain/violation_catalog.dart';
 import '../../domain/zone_geometry.dart';
 import 'box_object.dart';
@@ -84,7 +85,7 @@ class _ZoneEditorState extends State<ZoneEditor> {
   bool get _isTurn => key == LoadingSigns.turnRuleKey;
 
   /// The signs of this rule are put on a road of the Road step (the road is the zone, wherever the sign stands).
-  bool get _linksToRoad => _isLane || key == 'truck_ban' || key == 'tricycle_on_highway';
+  bool get _linksToRoad => _isLane || _isTurn || key == 'truck_ban' || key == 'tricycle_on_highway' || key == 'illegal_u_turn';
 
   /// "no-loading" or "no-parking": what the sign of this rule bans (and the same as a verb: "loading" / "parking").
   String get _ban => LoadingSigns.banFor(key);
@@ -272,6 +273,7 @@ class _ZoneEditorState extends State<ZoneEditor> {
   void _moveSign(int i, Offset n) {
     _signs[i]['x'] = n.dx * ZoneGeometry.refWidth;
     _signs[i]['y'] = n.dy * ZoneGeometry.refHeight;
+    _reguess(i);
     setState(() {});
   }
 
@@ -676,6 +678,7 @@ class _ZoneEditorState extends State<ZoneEditor> {
                                       : const [],
                                   selectedSign: _tool == ZoneTool.sign ? _selSign : null,
                                   markings: _linksToRoad ? widget.draft.markingShapes : const [],
+                                  links: _linksToRoad ? _roadLinks() : const [],
                                   boxSigns: _boxSigns ? _boxObjects() : const [],
                                   loadingHandles: _boxSigns && _tool == ZoneTool.sign,
                                 ),
@@ -999,6 +1002,73 @@ class _ZoneEditorState extends State<ZoneEditor> {
     return 'No zone: each vehicle follows the sign nearest to it, so two roads can have different signs.';
   }
 
+  /// The line from each sign to the road it applies to (the painter draws it).
+  List<({Offset from, MarkingShape road})> _roadLinks() {
+    final shapes = {for (final m in widget.draft.markingShapes) m.id: m};
+    return [
+      for (var i = 0; i < _signs.length; i++)
+        if (shapes[_signs[i]['road']] != null)
+          (from: Offset(_signSpot(i).dx / ZoneGeometry.refWidth, _signSpot(i).dy / ZoneGeometry.refHeight), road: shapes[_signs[i]['road']]!),
+    ];
+  }
+
+  bool _findingSigns = false;
+
+  /// "Find the signs on the picture": a trained detector proposes the signs of this rule with their boxes; each goes in as a sign, and its road
+  /// is guessed from where it stands and which way it faces. The operator sees them at once and can move, relink or remove each.
+  Future<void> _findSigns() async {
+    final finder = widget.draft.signFinder;
+    if (finder == null || _findingSigns) return;
+    setState(() {
+      _findingSigns = true;
+      _notice = null;
+    });
+    try {
+      final found = await finder(key);
+      if (!mounted) return;
+      var added = 0;
+      for (final f in found) {
+        final x = (f['x'] as num).toDouble(), y = (f['y'] as num).toDouble();
+        final here = Offset(x, y);
+        if (_signs.any((s) => (Offset((s['x'] as num).toDouble(), (s['y'] as num).toDouble()) - here).distance < 40)) continue;   // already there
+        if (_isLane) {
+          _signs.add({'type': f['type'], 'x': x, 'y': y, 'scale': 1.0, 'angle': 0.0, 'tilt': 0.0, 'facing': f['facing']});
+        } else {
+          final box = LoadingSigns.make(Offset(x / ZoneGeometry.refWidth, y / ZoneGeometry.refHeight));
+          box['facing'] = f['facing'];
+          if (_isTurn) box['kind'] = LoadingSigns.turnKindOf(f['type']);   // no_left_turn / no_right_turn: the banned side
+          _signs.add(box);
+        }
+        added++;
+        final i = _signs.length - 1;
+        final guess = guessRoad(_signSpot(i), _roadOptions, facing: f['facing'] as String?);
+        if (guess != null) _setRoad(i, guess.road.id, auto: true);
+      }
+      widget.draft.touch();
+      setState(() => _notice = found.isEmpty
+          ? 'No sign of this rule was found on the picture. Place it by hand.'
+          : 'Found ${found.length} sign${found.length == 1 ? '' : 's'}${added < found.length ? ', ${found.length - added} already placed' : ''}. '
+              'Check each one: move it, change its road, or remove it.');
+    } catch (e) {
+      if (mounted) setState(() => _notice = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _findingSigns = false);
+    }
+  }
+
+  Widget _findSignsButton() {
+    if (!_linksToRoad || widget.draft.signFinder == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: Fx.s8),
+      child: OutlinedButton.icon(
+        key: const ValueKey('find-signs'),
+        onPressed: _findingSigns ? null : _findSigns,
+        icon: _findingSigns ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.search, size: 18),
+        label: Text(_findingSigns ? 'Looking for signs…' : 'Find the signs on the picture'),
+      ),
+    );
+  }
+
   /// The marked roads this rule's signs can be put on: a lane sign: lanes and roads; truck ban and tricycle ban: roads.
   List<MarkingShape> get _roadOptions => [
     for (final m in widget.draft.markingShapes)
@@ -1010,13 +1080,25 @@ class _ZoneEditorState extends State<ZoneEditor> {
   Future<void> _askRoadFor(int i) async {
     final roads = _roadOptions;
     if (roads.isEmpty || !mounted || i >= _signs.length) return;
+    final guess = guessRoad(_signSpot(i), roads, facing: _signs[i]['facing'] as String?);
+    if (guess != null && guess.sure) {                 // clear case: the road it stands in, or the one clearly nearest: no question
+      _setRoad(i, guess.road.id, auto: true);
+      return;
+    }
+    final suggested = guess?.road;
+    final ordered = [?suggested, ...roads.where((m) => m.id != suggested?.id)];
     final picked = await showDialog<String>(
       context: context,
       builder: (c) => SimpleDialog(
         key: const ValueKey('sign-road-dialog'),
         title: const Text('Which road does this sign apply to?'),
         children: [
-          for (final m in roads) SimpleDialogOption(key: ValueKey('sign-road-${m.id}'), onPressed: () => Navigator.pop(c, m.id), child: Text(m.label)),
+          for (final m in ordered)
+            SimpleDialogOption(
+              key: ValueKey('sign-road-${m.id}'),
+              onPressed: () => Navigator.pop(c, m.id),
+              child: Text(m.id == suggested?.id ? '${m.label}   (suggested)' : m.label),
+            ),
           SimpleDialogOption(key: const ValueKey('sign-road-none'), onPressed: () => Navigator.pop(c, ''), child: const Text('No road: use the sign where it stands')),
         ],
       ),
@@ -1025,11 +1107,27 @@ class _ZoneEditorState extends State<ZoneEditor> {
     _setRoad(i, picked.isEmpty ? null : picked);
   }
 
-  void _setRoad(int i, String? id) {
+  /// Where the sign stands, in the 1920x1080 reference space (a box sign: where its object stands).
+  Offset _signSpot(int i) => Offset(
+    ((_signs[i]['ax'] ?? _signs[i]['x']) as num).toDouble(),
+    ((_signs[i]['ay'] ?? _signs[i]['y']) as num).toDouble(),
+  );
+
+  /// A sign whose road was found by the system follows it when it is moved: the road is guessed again where it stands now.
+  void _reguess(int i) {
+    if (!_linksToRoad || i >= _signs.length || _signs[i]['road_auto'] != true) return;
+    final guess = guessRoad(_signSpot(i), _roadOptions, facing: _signs[i]['facing'] as String?);
+    if (guess == null || !guess.sure || guess.road.id == _signs[i]['road']) return;
+    _signs[i]['road'] = guess.road.id;
+    widget.draft.syncMarkings();
+  }
+
+  void _setRoad(int i, String? id, {bool auto = false}) {
     if (id == null) {
-      _signs[i].remove('road');
+      _signs[i]..remove('road')..remove('road_auto');
     } else {
       _signs[i]['road'] = id;
+      auto ? _signs[i]['road_auto'] = true : _signs[i].remove('road_auto');
     }
     widget.draft.syncMarkings();
     widget.draft.touch();
@@ -1079,16 +1177,23 @@ class _ZoneEditorState extends State<ZoneEditor> {
             runSpacing: 6,
             children: [
               for (final sign in LaneSigns.all)
-                ChoiceChip(
+                SignTile(
                   key: ValueKey('sign-type-${sign.key}'),
-                  label: Text(sign.label),
+                  label: sign.label,
+                  hint: 'May use it: ${LaneSigns.allowedText(sign.key)}',
                   selected: _laneSign == sign.key,
-                  onSelected: (_) => setState(() => _laneSign = sign.key),
+                  fallback: LaneSignFace(sign),
+                  onTap: () => setState(() {
+                    _laneSign = sign.key;
+                    _tool = ZoneTool.sign;                       // the next click on the picture places it
+                  }),
                 ),
             ],
           ),
+          _findSignsButton(),
           const SizedBox(height: 4),
           Text('May use it: ${LaneSigns.allowedText(_laneSign)}', key: const ValueKey('sign-allowed'), style: Fx.caption(context)),
+          _findSignsButton(),
           const SizedBox(height: Fx.s8),
           FilledButton.tonalIcon(
             key: const ValueKey('sign-place'),
@@ -1408,12 +1513,16 @@ class _ZoneEditorState extends State<ZoneEditor> {
               runSpacing: 6,
               children: [
                 for (final r in ParkingReasons.all)
-                  ChoiceChip(
+                  SignTile(
                     key: ValueKey('parking-kind-${r.key}'),
-                    label: Text(r.short),
+                    label: r.short,
+                    hint: r.hint,
                     selected: _kind == r.key,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => setState(() => _kind = r.key),
+                    preview: _previews.peek(r.key, stand: LoadingSigns.standable(r.key) ? 'post' : 'none'),
+                    onTap: () => setState(() {
+                      _kind = r.key;
+                      _tool = ZoneTool.sign;                     // the next click on the picture places it
+                    }),
                   ),
               ],
             ),
@@ -1429,16 +1538,20 @@ class _ZoneEditorState extends State<ZoneEditor> {
               runSpacing: 6,
               children: [
                 for (final e in LoadingSigns.turnKinds.entries)
-                  ChoiceChip(
+                  SignTile(
                     key: ValueKey('turn-kind-${e.key}'),
-                    label: Text(e.value),
+                    label: e.value,
                     selected: _turnKind == e.key,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => setState(() => _turnKind = e.key),
+                    preview: _previews.peek(e.key, stand: LoadingSigns.standable(e.key) ? 'post' : 'none'),
+                    onTap: () => setState(() {
+                      _turnKind = e.key;
+                      _tool = ZoneTool.sign;                     // the next click on the picture places it
+                    }),
                   ),
               ],
             ),
           ],
+          _findSignsButton(),
           const SizedBox(height: Fx.s8),
           FilledButton.tonalIcon(
             key: const ValueKey('sign-place'),
@@ -1693,12 +1806,16 @@ class _ZonePainter extends CustomPainter {
     this.signs = const [],
     this.selectedSign,
     this.markings = const [],
+    this.links = const [],
     this.boxSigns = const [],
     this.loadingHandles = false,
   });
 
   /// The road markings of the live setup, faint behind the zones (the lanes a sign can be put on, the roads, the crosswalks).
   final List<MarkingShape> markings;
+
+  /// For each sign put on a road: where the sign stands and the road it applies to (both 0..1), drawn as a line between them.
+  final List<({Offset from, MarkingShape road})> links;
 
   final List<({Offset at, String type, double scale, double angle, double tilt, String stand})> signs;
   final int? selectedSign;
@@ -1961,6 +2078,15 @@ class _ZonePainter extends CustomPainter {
       canvas.drawPath(path, Paint()..color = colour.withValues(alpha: 0.12));
       canvas.drawPath(path, Paint()..color = colour.withValues(alpha: 0.7)..style = PaintingStyle.stroke..strokeWidth = 1.5);
       _label(canvas, m.label, _px(Offset(pts.map((p) => p.dx).reduce((a, b) => a < b ? a : b), pts.map((p) => p.dy).reduce((a, b) => a < b ? a : b)), size) + const Offset(3, 3), colour);
+    }
+    for (final l in links) {                                        // sign -> the road it applies to
+      final pts = [for (final p in l.road.polygon) Offset(p.dx / ZoneGeometry.refWidth, p.dy / ZoneGeometry.refHeight)];
+      if (pts.length >= 3) canvas.drawPath(_path(pts, size), Paint()..color = Fx.accent..style = PaintingStyle.stroke..strokeWidth = 3);
+      final to = l.road.anchor;
+      final end = _px(Offset(to.dx / ZoneGeometry.refWidth, to.dy / ZoneGeometry.refHeight), size);
+      final start = _px(l.from, size);
+      canvas.drawLine(start, end, Paint()..color = Fx.accent..strokeWidth = 2);
+      canvas.drawCircle(end, 5, Paint()..color = Fx.accent);
     }
     // Saved zones: calm green, with their own arrows / light boxes and a number.
     for (var i = 0; i < saved.length; i++) {
