@@ -19,7 +19,8 @@ ticking the rule means "no U-turns here"). Where U-turns are banned (the first t
     The sign can be found by the system itself: Live setup > Illegal U-turn > "Find the signs on the picture" runs the road-sign
     detector (engine/sign_finder.py, class `no_u_turn`), puts each sign it finds on the picture and links it to the road it stands in
     (else the nearest one; the way the sign faces breaks a tie). The operator sees each sign and can move, relink or remove it.
-  - a no U-turn sign that is not on a road: its box is the area (BoxSigns, engine/violations/box_signs.py);
+  - a no U-turn sign that is not on a road (placed, or found by the sign model): a wide circle around it is the area, no zone to draw
+    (BoxSigns free_sign_reach, engine/violations/box_signs.py);
   - a drawn zone;
   - nothing at all: the whole picture.
 The sign is an overlay: drawn on the evidence photos and the result video, never written into the video.
@@ -41,6 +42,7 @@ class IllegalUTurn(BoxSigns, Violation):
     key = "illegal_u_turn"
     zone_key = "illegal_u_turn_zones"
     whole_frame = True
+    free_sign_reach = 6.0             # a sign on no road watches the junction around it (6 box sizes, at least 300 ref px): no zone needed
     sign_kind = "no_u_turn"           # engine/overlay_objects.py; the sign detector's class of the same name (engine/sign_finder.py)
     color = (0, 200, 255)
 

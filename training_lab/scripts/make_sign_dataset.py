@@ -31,7 +31,10 @@ sys.path.insert(0, str(ROOT.parent / "hulikamote_backend"))
 from engine import lane_signs, overlay_objects          # noqa: E402
 
 # class order = the names written to data.yaml = the names engine/sign_finder.py reads
-CLASSES = ["bus_only", "puv_only", "motorcycle_only", "bicycle_only", "no_motorcycles", "no_trucks", "no_tricycles", "no_left_turn", "no_right_turn", "no_u_turn"]
+CLASSES = ["bus_only", "puv_only", "motorcycle_only", "bicycle_only", "no_motorcycles", "no_trucks", "no_tricycles", "no_left_turn", "no_right_turn", "no_u_turn",
+           "no_loading", "no_parking"]
+# a class drawn by overlay_objects under another name (its KINDS key)
+OVERLAY_KIND = {"no_parking": "sign"}
 OUT = ROOT / "datasets" / "sign_detector"
 SIZE = 640
 MIN_SIDE = 12                      # a sign smaller than this (pixels) is not worth a label
@@ -50,7 +53,7 @@ def draw(frame: np.ndarray, cls: str, at: tuple, scale: float, angle: float, til
     if cls in lane_signs.SIGNS:
         lane_signs.draw_sign(frame, at, cls, scale=scale, angle=angle, tilt=tilt, realistic=realistic, stand=stand)
     else:
-        overlay_objects.draw_object(frame, at, cls, {"scale": scale, "angle": angle, "tilt": tilt, "stand": stand}, realistic)
+        overlay_objects.draw_object(frame, at, OVERLAY_KIND.get(cls, cls), {"scale": scale, "angle": angle, "tilt": tilt, "stand": stand}, realistic)
 
 
 def place(frame: np.ndarray, rng: random.Random) -> list[tuple]:

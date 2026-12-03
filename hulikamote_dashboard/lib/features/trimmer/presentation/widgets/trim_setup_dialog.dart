@@ -12,16 +12,25 @@ import '../../../monitoring/data/camera_api.dart';
 /// picture of the open video (the same editors as the Forensic Analyzer and the Live Monitor). The result is saved as a named setup in
 /// the SAME list the Live Monitor uses, so it can be picked again there (and a Live Monitor setup can be picked here). Returns the id of
 /// the saved setup, or null when the person closed the dialog.
-Future<String?> showTrimSetupDialog(BuildContext context, {required String videoPath, required String videoName, double seconds = 0}) {
+/// [preselect] = the violations already labelled on this video: they are picked at once and the dialog opens on the drawing step.
+Future<String?> showTrimSetupDialog(BuildContext context,
+    {required String videoPath, required String videoName, double seconds = 0, List<String> preselect = const [], String? name}) {
   return showDialog<String>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => TrimSetupDialog(videoPath: videoPath, videoName: videoName, seconds: seconds),
+    builder: (_) => TrimSetupDialog(videoPath: videoPath, videoName: videoName, seconds: seconds, preselect: preselect, name: name),
   );
 }
 
 class TrimSetupDialog extends StatefulWidget {
-  const TrimSetupDialog({super.key, required this.videoPath, required this.videoName, this.seconds = 0, this.api, this.cameraApi});
+  const TrimSetupDialog(
+      {super.key, required this.videoPath, required this.videoName, this.seconds = 0, this.preselect = const [], this.name, this.api, this.cameraApi});
+
+  /// Violations picked when the dialog opens (the ones labelled on the video).
+  final List<String> preselect;
+
+  /// The setup's name when it opens (else "<video> setup").
+  final String? name;
 
   final String videoPath;
   final String videoName;
@@ -50,8 +59,9 @@ class _TrimSetupDialogState extends State<TrimSetupDialog> {
   @override
   void initState() {
     super.initState();
-    _name.text = '${widget.videoName.replaceAll(RegExp(r'\.[A-Za-z0-9]+$'), '')} setup';
+    _name.text = widget.name ?? '${widget.videoName.replaceAll(RegExp(r'\.[A-Za-z0-9]+$'), '')} setup';
     _draft.chooseVideo(path: widget.videoPath, name: widget.videoName);
+    if (widget.preselect.isNotEmpty) _draft.selectAll(widget.preselect);
     _load();
   }
 
@@ -79,6 +89,7 @@ class _TrimSetupDialogState extends State<TrimSetupDialog> {
       _error = 'Could not read a picture of that video: $e';
     }
     if (mounted) setState(() => _loading = false);
+    if (mounted && widget.preselect.isNotEmpty) _go(1);   // the violations are known: go straight to drawing
   }
 
   void _go(int tab) {
@@ -99,6 +110,15 @@ class _TrimSetupDialogState extends State<TrimSetupDialog> {
     }
     if (_draft.selection.isEmpty) {
       setState(() => _error = 'Pick at least one violation.');
+      return;
+    }
+    final missing = _draft.missingZones;
+    if (missing.isNotEmpty) {
+      setState(() {
+        _error = 'Draw first: ${missing.map((k) => ViolationCatalog.of(k).label).join(', ')}. These cannot be judged without a zone or line.';
+        _rulesKey = missing.first;
+        _tab = 1;
+      });
       return;
     }
     setState(() {
@@ -134,8 +154,8 @@ class _TrimSetupDialogState extends State<TrimSetupDialog> {
               IconButton(tooltip: 'Close without saving', icon: const Icon(Icons.close), onPressed: _saving ? null : () => Navigator.of(context).pop()),
             ]),
             Text(
-              'Pick the violations, then draw their zones and place their signs. Saved under a name: the Live Monitor lists it too, and you pick it '
-              'in the export panel to score the clips inside these zones.',
+              'Draw only what the red rules ask for. A rule marked "whole picture" needs nothing: it already watches the whole view. '
+              'Draw once for this camera; every slice of the video uses it. The Live Monitor lists it too.',
               style: Fx.caption(context),
             ),
             const SizedBox(height: Fx.s8),

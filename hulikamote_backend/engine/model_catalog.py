@@ -35,6 +35,9 @@ TYPES = {
     "signs": {"folder": "Sign Detectors", "key": "sign_detector", "label": "Road sign detector",
               "job": "Finds road signs on the setup picture (Restricted lane, Truck ban, Tricycle ban signs).",
               "applies": "Used the next time you press Find the signs on the picture."},
+    "mirrors": {"folder": "Mirror Detectors", "key": "mirror_specialist", "label": "Side mirror detector",
+                "job": "Finds the side mirrors of a motorcycle (Missing Side Mirror counts them).",
+                "applies": "Trained and kept here; Missing Side Mirror still reads the cabin model until it is switched over."},
 }
 DEFAULT_FILES = {"helmet": "helmet_specialist.onnx", "plate": "plate_specialist.onnx",
                  "cabin": "cabin_specialist.onnx"}

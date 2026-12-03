@@ -74,9 +74,9 @@ class TrimmerApi {
 
   /// The benchmark labeller: every labelled slice becomes its own clip in the benchmark folder, with its events and settings in the
   /// registry. [slices] are all the labelled slices of the video; the ones with `export: false` are only counted as events.
-  Future<BenchStart> startBenchmark(String path, List<Map<String, dynamic>> slices, {double pad = 3, String? setupId, bool reverseCounterflow = false, bool incomingTwoWheelers = false, int? overloadingMaxRiders}) async {
+  Future<BenchStart> startBenchmark(String path, List<Map<String, dynamic>> slices, {double pad = 3, String? setupId, bool reverseCounterflow = false, bool incomingTwoWheelers = false, int? overloadingMaxRiders, String camera = ''}) async {
     final r = await _call(
-      () => _client.post(_u('/benchmark'), headers: _json, body: jsonEncode({'file_path': path, 'slices': slices, 'pad': pad, 'setup_id': setupId, 'reverse_counterflow': reverseCounterflow, 'incoming_two_wheelers': incomingTwoWheelers, 'overloading_max_riders': overloadingMaxRiders})),
+      () => _client.post(_u('/benchmark'), headers: _json, body: jsonEncode({'file_path': path, 'slices': slices, 'pad': pad, 'setup_id': setupId, 'reverse_counterflow': reverseCounterflow, 'incoming_two_wheelers': incomingTwoWheelers, 'overloading_max_riders': overloadingMaxRiders, 'camera': camera})),
       'Starting the benchmark export',
       ok: const {200, 202},
     );

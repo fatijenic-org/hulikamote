@@ -26,9 +26,11 @@ MODELS = {
     "cabin_specialist": ("Cabin", "windshield, seatbelt, phone, mirrors"),
     "primary_anchor": ("Vehicles", "cars, motorcycles, buses, jeepneys, trucks, pickups, people, tricycles"),
     "sign_detector": ("Road signs", "lane signs, no trucks, no tricycles, no motorcycles"),
+    "mirror_specialist": ("Side mirrors", "motorcycle side mirrors"),
 }
 # Overall score (mAP@50) wanted before deploying (from training_config.yaml notes)
-TARGET = {"helmet_specialist": 0.85, "plate_specialist": 0.90, "cabin_specialist": 0.80, "primary_anchor": 0.80, "sign_detector": 0.70}
+TARGET = {"helmet_specialist": 0.85, "plate_specialist": 0.90, "cabin_specialist": 0.80, "primary_anchor": 0.80, "sign_detector": 0.70,
+          "mirror_specialist": 0.80}
 
 
 # ─── Reading YOLO's files (pure functions, no UI) ────────────────────────────

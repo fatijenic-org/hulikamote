@@ -70,8 +70,8 @@ def read_yolo(path: Path) -> list[Box]:
             vals = [float(v) for v in parts[1:]]
         except ValueError:
             continue
-        if len(vals) == 4:
-            cx, cy, w, h = vals
+        if len(vals) == 4 or is_pose(vals):
+            cx, cy, w, h = vals[:4]                     # pose: box first, keypoints after (see read_yolo_tails)
         elif len(vals) >= 6 and len(vals) % 2 == 0:
             cx, cy, w, h = polygon_to_box(vals)
         else:
@@ -80,9 +80,47 @@ def read_yolo(path: Path) -> list[Box]:
     return out
 
 
-def write_yolo(path: Path, boxes: list[Box]) -> None:
-    Path(path).write_text("\n".join(f"{c} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}" for c, cx, cy, w, h in boxes),
-                          encoding="utf-8")
+def is_pose(vals: list[float]) -> bool:
+    """A YOLO pose line: cx cy w h then (x y visibility) per point, visibility 0 / 1 / 2. Reading it as a polygon mixes the
+    visibility numbers into the outline and gives a huge wrong box (the crosswalk 'boxes too big' bug)."""
+    n = len(vals) - 4
+    return n >= 3 and n % 3 == 0 and all(vals[4 + i] in (0.0, 1.0, 2.0) for i in range(2, n, 3))
+
+
+def read_yolo_tails(path: Path) -> list[str]:
+    """What follows the box on each line read_yolo keeps, in the same order: pose keypoints ('x y v ...'), else ''.
+    Writers pass these back to write_yolo so a class change or a moved box never erases a pose dataset's points.
+    (A polygon line has no tail: read_yolo already turned it into its box.)"""
+    out: list[str] = []
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    for raw in text.splitlines():
+        parts = raw.split()
+        if len(parts) < 5:
+            continue
+        try:
+            int(float(parts[0]))
+            vals = [float(v) for v in parts[1:]]
+        except ValueError:
+            continue
+        if is_pose(vals):
+            out.append(" ".join(parts[5:]))
+        elif len(vals) == 4 or (len(vals) >= 6 and len(vals) % 2 == 0):
+            out.append("")
+        else:
+            continue
+    return out
+
+
+def write_yolo(path: Path, boxes: list[Box], tails: list[str] | None = None) -> None:
+    """Write boxes; tails[i] (pose keypoints) is kept after box i when given."""
+    lines = []
+    for i, (c, cx, cy, w, h) in enumerate(boxes):
+        tail = tails[i] if tails and i < len(tails) and tails[i] else ""
+        lines.append(f"{c} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}" + (f" {tail}" if tail else ""))
+    Path(path).write_text("\n".join(lines), encoding="utf-8")
 
 
 def polygon_to_box(values: list[float]) -> tuple[float, float, float, float]:

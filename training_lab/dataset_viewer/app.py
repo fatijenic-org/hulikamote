@@ -33,7 +33,7 @@ if str(LAB) not in sys.path:
     sys.path.insert(0, str(LAB))
 
 from data_tools import common, curate, decisions           # noqa: E402
-from data_tools.common import IMAGE_EXT, SPLITS, group_key, read_yolo, source_of, write_yolo   # noqa: E402
+from data_tools.common import IMAGE_EXT, SPLITS, group_key, read_yolo, read_yolo_tails, source_of, write_yolo   # noqa: E402
 
 API_VERSION = 3        # 2 = quick box review: add a class, decide boxes, suggestions, the decisions journal; 3 = where datasets are stored (laptop / drive)
 CACHE = LAB / "dataset_viewer_cache"
@@ -1172,17 +1172,19 @@ class ViewerApp:
             path = self.path_of(model, split, Path(name).stem + ".txt", "labels")
             if not path.exists():
                 raise ViewerError("this picture has no label file")
-            boxes = read_yolo(path)
+            boxes, tails = read_yolo(path), read_yolo_tails(path)
             if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(boxes):
                 raise ViewerError("no such box")
             if remove:
                 del boxes[i]
+                if i < len(tails):
+                    del tails[i]
             else:
                 if not isinstance(cls, int) or isinstance(cls, bool) or not 0 <= cls < nc:
                     raise ViewerError(f"class must be 0..{nc - 1}")
                 boxes[i] = (cls, *boxes[i][1:])
             before = path.read_text(encoding="utf-8", errors="replace")
-            write_yolo(path, boxes)
+            write_yolo(path, boxes, tails)                 # pose keypoints stay on their box
             after = path.read_text(encoding="utf-8")
             self.index(model).by_key[(split, name)].update(self._row_from_disk(model, split, name))
             derive(self.index(model).by_key[(split, name)])
@@ -1192,7 +1194,9 @@ class ViewerApp:
 
     def set_boxes(self, model: str, split: str, name: str, boxes, confirm_harvest: bool = False) -> dict:
         """Replace every box of one picture (the label editor draws, moves, resizes and deletes boxes, then sends the whole list).
-        Boxes are [class, cx, cy, w, h] in 0..1. One undo step, like edit_box."""
+        Boxes are [class, cx, cy, w, h] in 0..1, plus an optional 6th value: the index of the box it was (its pose keypoints are kept).
+        A new box in a pose dataset gets its 4 corners as keypoints (crosswalk order: far-left, far-right, near-right, near-left).
+        One undo step, like edit_box."""
         model = self.model(model)
         split, name = self.split(split), safe_name(name)
         nc = len(self.class_names(model))
@@ -1200,20 +1204,21 @@ class ViewerApp:
             raise ViewerError("boxes must be a list (at most 500)")
         clean = []
         for b in boxes:
-            if not isinstance(b, list) or len(b) != 5:
-                raise ViewerError("each box is [class, cx, cy, w, h]")
+            if not isinstance(b, list) or len(b) not in (5, 6):
+                raise ViewerError("each box is [class, cx, cy, w, h] (+ the index it came from)")
             c = b[0]
             if not isinstance(c, int) or isinstance(c, bool) or not 0 <= c < nc:
                 raise ViewerError(f"class must be 0..{nc - 1}")
             try:
-                cx, cy, w, h = (float(v) for v in b[1:])
+                cx, cy, w, h = (float(v) for v in b[1:5])
             except (TypeError, ValueError):
                 raise ViewerError("box numbers must be numbers") from None
             x1, y1 = max(0.0, cx - w / 2), max(0.0, cy - h / 2)    # keep the box inside the picture
             x2, y2 = min(1.0, cx + w / 2), min(1.0, cy + h / 2)
             if x2 - x1 < 1e-3 or y2 - y1 < 1e-3:
                 continue                                         # a zero-size box is a slip of the mouse, not a label
-            clean.append((c, (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1))
+            src = b[5] if len(b) == 6 and isinstance(b[5], int) and not isinstance(b[5], bool) else -1
+            clean.append(((c, (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1), src))
         with self._wlock:
             row = self.index(model).by_key.get((split, name))
             if row is None:
@@ -1221,8 +1226,21 @@ class ViewerApp:
             self._guard(model, [name], confirm_harvest)
             path = self.path_of(model, split, Path(name).stem + ".txt", "labels")
             before = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+            old_tails = read_yolo_tails(path) if path.exists() else []
+            kpts = (common.load_yaml(self.datasets / model / "data.yaml").get("kpt_shape") or [0])[0]
+            tails = []
+            for (c, cx, cy, w, h), src in clean:
+                if 0 <= src < len(old_tails) and old_tails[src]:
+                    tails.append(old_tails[src])
+                elif kpts == 4:
+                    l, t, r, btm = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+                    tails.append(" ".join(f"{x:.6f} {y:.6f} 2" for x, y in ((l, t), (r, t), (r, btm), (l, btm))))
+                elif kpts:
+                    tails.append(" ".join(["0 0 0"] * int(kpts)))   # unknown points: marked not visible
+                else:
+                    tails.append("")
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_yolo(path, clean)
+            write_yolo(path, [box for box, _ in clean], tails)
             after = path.read_text(encoding="utf-8")
             self.index(model).by_key[(split, name)].update(self._row_from_disk(model, split, name))
             derive(self.index(model).by_key[(split, name)])
@@ -1258,11 +1276,15 @@ class ViewerApp:
                 split = self.split(item.get("split"))
                 name = safe_image_name(item.get("name"))
                 i = item.get("index")
-                if not isinstance(i, int) or isinstance(i, bool) or i < 0:
-                    raise ViewerError("box index must be a non-negative integer")
                 row = idx.by_key.get((split, name))
                 if row is None:
                     raise NotFound(f"{split}/{name} is not in {model}")
+                if i is None:                              # a whole picture (Gallery selection): every box, or only one class
+                    fc = item.get("from_class")
+                    refs.update((split, name, j) for j, box in enumerate(row["b"]) if fc is None or box[0] == fc)
+                    continue
+                if not isinstance(i, int) or isinstance(i, bool) or i < 0:
+                    raise ViewerError("box index must be a non-negative integer")
                 if i >= len(row["b"]):
                     raise ViewerError(f"no box {i} in {split}/{name}")
                 refs.add((split, name, i))
@@ -1294,11 +1316,11 @@ class ViewerApp:
         finally:
             tmp.unlink(missing_ok=True)
 
-    def _atomic_yolo(self, path: Path, boxes: list) -> str:
+    def _atomic_yolo(self, path: Path, boxes: list, tails: list | None = None) -> str:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
         try:
-            write_yolo(tmp, boxes)
+            write_yolo(tmp, boxes, tails)
             after = tmp.read_text(encoding="utf-8")
             with open(tmp, "r+b") as stream:
                 os.fsync(stream.fileno())
@@ -1338,7 +1360,7 @@ class ViewerApp:
                     updated = list(boxes)
                     for i in selected:
                         updated[i] = (class_id, *updated[i][1:])
-                    after = self._atomic_yolo(path, updated)
+                    after = self._atomic_yolo(path, updated, read_yolo_tails(path))
                     written.append((path, before))
                     records.append({"split": split, "name": name, "before": before, "after": after,
                                     "was_relabeled": f"{split}/{name}" in relabeled})

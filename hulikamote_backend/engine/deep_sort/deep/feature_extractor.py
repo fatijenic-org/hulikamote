@@ -31,6 +31,9 @@ class Extractor(object):
             transforms.ToTensor(),
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
         ])
+        # Normalisation done on the device for the whole batch at once (see __call__)
+        self._mean = torch.tensor([0.485, 0.456, 0.406], device=self.device).view(1, 3, 1, 1)
+        self._std = torch.tensor([0.229, 0.224, 0.225], device=self.device).view(1, 3, 1, 1)
 
     def _preprocess(self, im_crops):
         """
@@ -48,11 +51,19 @@ class Extractor(object):
             0) for im in im_crops], dim=0).float()    # torch.Size([1, 3, 128, 64])
         return im_batch
 
+
     def __call__(self, im_crops):
-        im_batch = self._preprocess(im_crops)
-        with torch.no_grad():
-            im_batch = im_batch.to(self.device)
-            features = self.net(im_batch)
+        """Features of all car crops of a picture in one batch. The crops are resized on the CPU as small 8-bit pictures, sent to the GPU
+        in one piece (4x less data than floats) and scaled + normalised there for the whole batch. Same maths as _preprocess (which is kept
+        for reference), without one torchvision call per crop."""
+        if len(im_crops) == 0:
+            return np.zeros((0, 512), dtype=np.float32)
+        batch = np.stack([cv2.resize(im, self.size) for im in im_crops])            # N x H x W x 3, uint8
+        with torch.inference_mode():
+            x = torch.from_numpy(batch).to(self.device, non_blocking=True)
+            x = x.permute(0, 3, 1, 2).float().div_(255.0)
+            x = (x - self._mean) / self._std
+            features = self.net(x)
         return features.cpu().numpy()
 
 # class FastReIDExtractor(object):

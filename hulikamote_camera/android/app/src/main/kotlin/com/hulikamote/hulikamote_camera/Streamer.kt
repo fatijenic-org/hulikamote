@@ -20,6 +20,8 @@ class Streamer(private val context: Context, private val onPreview: (ByteArray) 
     private var mode = "idle"
     private var allowNetwork = false
     @Volatile private var lastError: String? = null
+    /** What happened, newest last (shown in the app's Log panel so a problem can be read on the phone). */
+    private val log = ArrayDeque<String>()
     @Volatile private var fps = 0.0
     private var windowStart = 0L
     private var windowFrames = 0
@@ -29,10 +31,12 @@ class Streamer(private val context: Context, private val onPreview: (ByteArray) 
     fun start(options: Options): String? {
         stop()
         lastError = null
+        note("Start: ${options.mode}${if (options.mode == "video") " " + options.video else ""}, quality ${options.quality}")
         val web = MjpegServer(PORT, options.allowNetwork)
         try {
             web.start()
         } catch (e: IOException) {
+            note("Port $PORT busy: ${e.message}")
             return "Port $PORT is busy or blocked (${e.message}). Close other camera apps and try again."
         }
         server = web
@@ -41,12 +45,13 @@ class Streamer(private val context: Context, private val onPreview: (ByteArray) 
         val preset = Preset.of(options.quality)
         feed = try {
             if (options.mode == "video") {
-                VideoFeed(context, Uri.parse(options.video), preset, { onJpeg(it) }, { lastError = it }).also { it.start() }
+                VideoFeed(context, Uri.parse(options.video), preset, { onJpeg(it) }, { fail(it) }, { note(it) }).also { it.start() }
             } else {
-                CameraFeed(context, options.front, preset, { onJpeg(it) }, { lastError = it }).also { it.start() }
+                CameraFeed(context, options.front, preset, { onJpeg(it) }, { fail(it) }).also { it.start() }
             }
         } catch (e: Exception) {
             stop()
+            note("Could not start: ${e.message ?: e.javaClass.simpleName}")
             return "Could not start: ${e.message ?: e.javaClass.simpleName}"
         }
         return null
@@ -79,6 +84,19 @@ class Streamer(private val context: Context, private val onPreview: (ByteArray) 
         }
     }
 
+    private fun fail(message: String) {
+        if (message != lastError) note("ERROR: $message")
+        lastError = message
+    }
+
+    private fun note(message: String) {
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        synchronized(log) {
+            log.addLast("$time  $message")
+            while (log.size > 60) log.removeFirst()
+        }
+    }
+
     fun status(): Map<String, Any?> = mapOf(
         "running" to (server != null),
         "mode" to mode,
@@ -86,6 +104,7 @@ class Streamer(private val context: Context, private val onPreview: (ByteArray) 
         "fps" to fps,
         "port" to PORT,
         "error" to lastError,
+        "log" to synchronized(log) { log.toList() },
         "addresses" to if (allowNetwork) addresses() else emptyList(),
     )
 

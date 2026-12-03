@@ -85,7 +85,7 @@ class _ZoneEditorState extends State<ZoneEditor> {
   bool get _isTurn => key == LoadingSigns.turnRuleKey;
 
   /// The signs of this rule are put on a road of the Road step (the road is the zone, wherever the sign stands).
-  bool get _linksToRoad => _isLane || _isTurn || key == 'truck_ban' || key == 'tricycle_on_highway' || key == 'illegal_u_turn';
+  bool get _linksToRoad => _isLane || _isTurn || key == 'truck_ban' || key == 'tricycle_on_highway' || key == 'illegal_u_turn' || key == 'illegal_loading';
 
   /// "no-loading" or "no-parking": what the sign of this rule bans (and the same as a verb: "loading" / "parking").
   String get _ban => LoadingSigns.banFor(key);
@@ -1069,10 +1069,10 @@ class _ZoneEditorState extends State<ZoneEditor> {
     );
   }
 
-  /// The marked roads this rule's signs can be put on: a lane sign: lanes and roads; truck ban and tricycle ban: roads.
+  /// The marked roads this rule's signs can be put on: a lane sign or a no-loading sign: lanes and roads; the other rules: roads.
   List<MarkingShape> get _roadOptions => [
     for (final m in widget.draft.markingShapes)
-      if (m.kind == 'road' || (_isLane && m.kind == 'lane')) m,
+      if (m.kind == 'road' || ((_isLane || key == 'illegal_loading') && m.kind == 'lane')) m,
   ];
 
   /// After a sign was placed: "Which road does it apply to?". The road becomes the zone of the sign's rule, even when the sign stands
@@ -1499,7 +1499,10 @@ class _ZoneEditorState extends State<ZoneEditor> {
           Text('${_ban.toUpperCase()} SIGNS (TEMPORARY)', style: Fx.label(context)),
           const SizedBox(height: 4),
           Text(
-            'A sign marks a $_ban area. Place it anywhere on the picture, then move it and resize it: its box is the area. '
+            '${_isTurn ? 'A no-turn sign needs no zone: it watches the junction around it, and the way straight ahead is learned from the '
+                    'traffic next to it. Use "Find the signs" or place it by hand. ${_roadOptions.isNotEmpty ? 'A sign put on a marked road uses that whole road instead. ' : ''}'
+                : 'A sign marks a $_ban area. Place it anywhere on the picture, then move it and resize it: its box is the area. '
+                    '${_linksToRoad && _roadOptions.isNotEmpty ? 'A sign put on a marked road watches the stretch of that road near the sign instead. ' : ''}'}'
             'It is only drawn on the photos and the video of this analysis: nothing is written into your video, and it goes when you '
             'start a new analysis.',
             style: Fx.caption(context),

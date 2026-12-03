@@ -56,6 +56,21 @@ const Map<String, _Guide> _guides = {
     goodResult: ['mAP50 above about 0.7.', 'On a real video it rarely mixes up helmets and caps.'],
     problems: ['It calls everything "helmet": your data has far more helmet photos than bare-head photos. Balance the two.', 'Zero images shown: nothing has been uploaded yet.'],
   ),
+  'mirror_specialist': _Guide(
+    usedIn: 'Missing Side Mirror: the motorcycle is cut out and this model counts its mirrors. Until it is switched over in the violation, Missing Side Mirror still uses the cabin model.',
+    what: 'Finds the side mirrors of a motorcycle (glass and housing). One class: side_mirror.',
+    why: 'The cabin model was made for car windshields and kept every mirror picture in training, so its mirror score was never measured. A model of its own can be scored and fixed alone.',
+    steps: [
+      _Step('Start from the first set', 'datasets/mirror_specialist holds the mirror boxes of the cabin dataset, split train / val / test (training_lab/scripts/make_mirror_dataset.py).'),
+      _Step('Add your own pictures', 'Labeller > Side mirror (motorcycles): box each mirror on your videos. Bikes with no mirror count too (press No mirror). They go straight into this dataset.'),
+      _Step('Train', 'Quick first to test, then Balanced.'),
+      _Step('Read the result', 'Models page: check the score on val / test, not on train.'),
+      _deployStep,
+    ],
+    goodResult: ['mAP50 above about 0.8 on the test split.', 'Few misses on bikes seen from behind (the CCTV angle).'],
+    problems: ['Mirrors are small: on a far bike the crop may be too blurry to see them. Label only mirrors you can see.',
+      'The first set comes from foreign photos; add your own Zamboanga videos with the Labeller.'],
+  ),
   'sign_detector': _Guide(
     usedIn: 'In the Live setup, the button "Find the signs on the picture" (Restricted lane, Truck ban, Tricycle ban) runs this model once on the setup picture. Each sign it finds is proposed with its box and the road it most likely applies to.',
     what: 'Finds road signs: bus / PUV / motorcycle / bike lane boards, no motorcycles, no trucks, no tricycles.',

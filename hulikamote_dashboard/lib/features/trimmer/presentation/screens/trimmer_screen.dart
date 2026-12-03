@@ -9,6 +9,7 @@ import '../../../forensic/presentation/widgets/fx.dart';
 import '../../domain/time_format.dart';
 import '../../domain/trim_session.dart';
 import '../../domain/trimmer_controller.dart';
+import '../widgets/camera_card.dart';
 import '../widgets/bench_stats_panel.dart';
 import '../widgets/clip_panel.dart';
 import '../widgets/label_palette.dart';
@@ -448,6 +449,13 @@ class _TrimmerScreenState extends State<TrimmerScreen> {
           onMessage: _toast,
         );
     return ListView(padding: const EdgeInsets.only(right: 4), children: [
+      if (_c.benchmarkMode)
+        _SideSection(
+          key: const ValueKey('section-camera'),
+          title: 'This camera',
+          subtitle: undrawn(session, _c).isEmpty ? 'ready' : 'draw ${undrawn(session, _c).length}',
+          child: CameraCard(session: session, controller: _c, position: _player.position, onMessage: _toast),
+        ),
       if (_c.benchmarkMode)
         _SideSection(
           key: const ValueKey('section-labels'),

@@ -7,7 +7,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:hulikamote_dashboard/core/utils/external_apps.dart';
 import 'package:hulikamote_dashboard/features/datasets/data/dataset_viewer_api.dart';
 import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_reid_manager.dart';
-import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_relabel_tab.dart';
+import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_bulk_actions.dart';
 import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_label_editor.dart';
 import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_storage_bar.dart';
 import 'package:hulikamote_dashboard/core/theme/light_mode.dart';
@@ -36,7 +36,7 @@ class _DatasetViewerScreenState extends State<DatasetViewerScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 6, vsync: this);
+    _tabs = TabController(length: 5, vsync: this);
     _connect();
   }
 
@@ -216,7 +216,6 @@ class _DatasetViewerScreenState extends State<DatasetViewerScreen>
                     isScrollable: true,
                     tabs: const [
                       Tab(text: 'Gallery'),
-                      Tab(text: 'Relabel'),
                       Tab(text: 'Overview'),
                       Tab(text: 'About'),
                       Tab(text: 'Clean'),
@@ -234,14 +233,6 @@ class _DatasetViewerScreenState extends State<DatasetViewerScreen>
                           classNames: names,
                           training: selected['training'] == true,
                           onRefreshDataset: _refreshDatasets,
-                        ),
-                        DatasetRelabelTab(
-                          key: ValueKey('relabel-$_dataset'),
-                          api: api,
-                          dataset: _dataset!,
-                          classNames: names,
-                          training: selected['training'] == true,
-                          onChanged: _refreshDatasets,
                         ),
                         _OverviewTab(
                           key: ValueKey('overview-$_dataset'),
@@ -1040,6 +1031,10 @@ class _GalleryTabState extends State<_GalleryTab> {
       _mutate('Flag');
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.escape && _selected.isNotEmpty) {
+      setState(_selected.clear);
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.keyB) {
       setState(() => _showBoxes = !_showBoxes);
       return KeyEventResult.handled;
@@ -1068,309 +1063,349 @@ class _GalleryTabState extends State<_GalleryTab> {
     }
   }
 
+  List<Map<String, String>> get _selectedPictures => [
+    for (final key in _selected)
+      {'split': key.substring(0, key.indexOf('/')), 'name': key.substring(key.indexOf('/') + 1)},
+  ];
+
+  Future<void> _afterBulk(bool changed) async {
+    if (!changed || !mounted) return;
+    await _reload();
+    await widget.onRefreshDataset();
+  }
+
+  static const _filters = {
+    'all': 'All pictures',
+    'flagged': 'Flagged',
+    'relabeled': 'Changed by hand',
+    'mine': 'Harvested (mine)',
+    'no_boxes': 'No boxes',
+    'many': 'Many boxes',
+    'tiny': 'Tiny boxes',
+  };
+  static const _sorts = {'name': 'Name', 'boxes': 'Number of boxes', 'size': 'Picture size', 'random': 'Random'};
+
   @override
   Widget build(BuildContext context) {
-    final sources = (Map<String, dynamic>.from(
-      _facets['sources'] as Map? ?? const {},
-    )).keys.toList();
+    final sources = (Map<String, dynamic>.from(_facets['sources'] as Map? ?? const {})).keys.toList();
+    final classCounts = Map<String, dynamic>.from(_facets['classes'] as Map? ?? const {});
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final activeFilters = (_filter != 'all' ? 1 : 0) + (_source != 'all' ? 1 : 0) + (_sort != 'name' ? 1 : 0);
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
-      child: Column(
+      child: Stack(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _dropdown(
-                  'Split',
-                  _split,
-                  const ['all', 'train', 'val', 'test'],
-                  (v) {
-                    _split = v;
-                    _reload();
-                  },
-                ),
-                _dropdown('Source', _source, ['all', ...sources], (v) {
-                  _source = v;
-                  _reload();
-                }),
-                _dropdown(
-                  'Filter',
-                  _filter,
-                  const [
-                    'all',
-                    'flagged',
-                    'relabeled',
-                    'mine',
-                    'no_boxes',
-                    'many',
-                    'tiny',
-                  ],
-                  (v) {
-                    _filter = v;
-                    _reload();
-                  },
-                  labels: const {
-                    'all': 'All pictures',
-                    'flagged': 'Flagged',
-                    'relabeled': 'Relabeled',
-                    'mine': 'Harvested (mine)',
-                    'no_boxes': 'Has no boxes',
-                    'many': 'Many boxes',
-                    'tiny': 'Tiny boxes',
-                  },
-                ),
-                _dropdown(
-                  'Sort',
-                  _sort,
-                  const ['name', 'boxes', 'size', 'random'],
-                  (v) {
-                    _sort = v;
-                    _reload();
-                  },
-                  labels: const {
-                    'name': 'Name',
-                    'boxes': 'Number of boxes',
-                    'size': 'Image size',
-                    'random': 'Random',
-                  },
-                ),
-                SizedBox(
-                  width: 220,
-                  child: TextField(
-                    controller: _search,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      prefixIcon: const Icon(Icons.search, size: 19),
-                      hintText: 'File name',
-                      suffixIcon: IconButton(
-                        tooltip: 'Search',
-                        icon: const Icon(Icons.arrow_forward, size: 18),
-                        onPressed: _reload,
+          Column(
+            children: [
+              // ── one toolbar: find (left) · view (right) ──
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 230,
+                      height: 38,
+                      child: TextField(
+                        key: const Key('gallery-search'),
+                        controller: _search,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          prefixIcon: Icon(Icons.search, size: 18),
+                          hintText: 'Search file name',
+                          border: OutlineInputBorder(),
+                        ),
+                        onSubmitted: (_) => _reload(),
                       ),
                     ),
-                    onSubmitted: (_) => _reload(),
-                  ),
-                ),
-                Text(
-                  '${_count(_total)} pictures',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                FilterChip(
-                  avatar: const Icon(Icons.crop_free, size: 17),
-                  label: const Text('Boxes (B)'),
-                  selected: _showBoxes,
-                  onSelected: (value) => setState(() => _showBoxes = value),
-                ),
-                SizedBox(
-                  width: 155,
-                  child: Row(
-                    children: [
-                      const Icon(Icons.photo_size_select_small, size: 17),
-                      Expanded(
-                        child: Slider(
-                          min: 160,
-                          max: 340,
-                          divisions: 9,
-                          value: _thumbnailSize,
-                          onChanged: (value) =>
-                              setState(() => _thumbnailSize = value),
+                    const SizedBox(width: 10),
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                      segments: const [
+                        ButtonSegment(value: 'all', label: Text('All')),
+                        ButtonSegment(value: 'train', label: Text('Train')),
+                        ButtonSegment(value: 'val', label: Text('Val')),
+                        ButtonSegment(value: 'test', label: Text('Test')),
+                      ],
+                      selected: {_split},
+                      onSelectionChanged: (s) {
+                        _split = s.first;
+                        _reload();
+                      },
+                    ),
+                    const SizedBox(width: 6),
+                    MenuAnchor(
+                      menuChildren: [
+                        SubmenuButton(
+                          menuChildren: [
+                            for (final e in _filters.entries)
+                              MenuItemButton(
+                                leadingIcon: Icon(_filter == e.key ? Icons.check : null, size: 18),
+                                onPressed: () {
+                                  _filter = e.key;
+                                  _reload();
+                                },
+                                child: Text(e.value),
+                              ),
+                          ],
+                          child: Text('Show: ${_filters[_filter]}'),
                         ),
+                        SubmenuButton(
+                          menuChildren: [
+                            for (final s in ['all', ...sources])
+                              MenuItemButton(
+                                leadingIcon: Icon(_source == s ? Icons.check : null, size: 18),
+                                onPressed: () {
+                                  _source = s;
+                                  _reload();
+                                },
+                                child: Text(s == 'all' ? 'All sources' : s),
+                              ),
+                          ],
+                          child: Text('Source: ${_source == 'all' ? 'all' : _source}'),
+                        ),
+                        SubmenuButton(
+                          menuChildren: [
+                            for (final e in _sorts.entries)
+                              MenuItemButton(
+                                leadingIcon: Icon(_sort == e.key ? Icons.check : null, size: 18),
+                                onPressed: () {
+                                  _sort = e.key;
+                                  _reload();
+                                },
+                                child: Text(e.value),
+                              ),
+                          ],
+                          child: Text('Sort: ${_sorts[_sort]}'),
+                        ),
+                        if (activeFilters > 0)
+                          MenuItemButton(
+                            leadingIcon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                            onPressed: () {
+                              _filter = 'all';
+                              _source = 'all';
+                              _sort = 'name';
+                              _reload();
+                            },
+                            child: const Text('Reset'),
+                          ),
+                      ],
+                      builder: (context, menu, _) => TextButton.icon(
+                        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                        icon: const Icon(Icons.tune, size: 18),
+                        label: Text(activeFilters > 0 ? 'Filters · $activeFilters' : 'Filters'),
                       ),
+                    ),
+                    const Spacer(),
+                    Text('${_count(_total)} pictures', style: TextStyle(color: muted, fontSize: 12.5)),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: _showBoxes ? 'Hide boxes (B)' : 'Show boxes (B)',
+                      onPressed: () => setState(() => _showBoxes = !_showBoxes),
+                      icon: Icon(_showBoxes ? Icons.crop_free : Icons.crop_free_outlined,
+                          color: _showBoxes ? Theme.of(context).colorScheme.primary : muted),
+                    ),
+                    IconButton(
+                      tooltip: 'Smaller pictures',
+                      onPressed: _thumbnailSize <= 160 ? null : () => setState(() => _thumbnailSize -= 40),
+                      icon: const Icon(Icons.zoom_out),
+                    ),
+                    IconButton(
+                      tooltip: 'Bigger pictures',
+                      onPressed: _thumbnailSize >= 340 ? null : () => setState(() => _thumbnailSize += 40),
+                      icon: const Icon(Icons.zoom_in),
+                    ),
+                    IconButton(
+                      tooltip: 'Undo last change (Ctrl+Z)',
+                      onPressed: _canUndo ? _undo : null,
+                      icon: const Icon(Icons.undo),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'More',
+                      onSelected: (v) async {
+                        if (v == 'all') {
+                          _selectAll();
+                        } else if (v == 'rule') {
+                          await _afterBulk(await changeClassByRule(context,
+                              api: widget.api, dataset: widget.dataset, classNames: widget.classNames, sources: sources));
+                        } else if (v == 'quick') {
+                          await _afterBulk(await openQuickReview(context,
+                              api: widget.api,
+                              dataset: widget.dataset,
+                              classNames: widget.classNames,
+                              training: widget.training));
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'all', child: Text('Select all matching (Ctrl+A)')),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                            value: 'rule', enabled: !widget.training, child: const Text('Change class by rule…')),
+                        const PopupMenuItem(value: 'quick', child: Text('Quick review: trucks or pickups…')),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              // ── classes: tap to filter ──
+              if (widget.classNames.isNotEmpty)
+                SizedBox(
+                  height: 40,
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (var i = 0; i < widget.classNames.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text('${widget.classNames[i]}  ${_count(((classCounts['$i'] ?? 0) as num).toInt())}'),
+                            selected: _classes.contains(i),
+                            onSelected: (value) {
+                              setState(() => value ? _classes.add(i) : _classes.remove(i));
+                              _reload();
+                            },
+                          ),
+                        ),
+                      if (_classes.isNotEmpty)
+                        TextButton(
+                          onPressed: () {
+                            setState(_classes.clear);
+                            _reload();
+                          },
+                          child: const Text('Clear'),
+                        ),
                     ],
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _selecting
-                      ? null
-                      : _selected.isEmpty
-                      ? _selectAll
-                      : () => setState(_selected.clear),
-                  icon: Icon(
-                    _selected.isEmpty ? Icons.select_all : Icons.deselect,
-                  ),
-                  label: Text(
-                    _selecting
-                        ? 'Selecting…'
-                        : _selected.isEmpty
-                        ? 'Select all matching'
-                        : 'Clear selection',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (widget.classNames.isNotEmpty)
-            SizedBox(
-              height: 48,
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (var i = 0; i < widget.classNames.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
-                        label: Text(
-                          '${widget.classNames[i]}  ${((Map<String, dynamic>.from(_facets['classes'] as Map? ?? const {}))[('$i')] ?? 0)}',
-                        ),
-                        selected: _classes.contains(i),
-                        onSelected: (value) {
-                          setState(() {
-                            if (value) {
-                              _classes.add(i);
-                            } else {
-                              _classes.remove(i);
-                            }
-                          });
-                          _reload();
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          if (_selected.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('${_selected.length} selected'),
-                  TextButton.icon(
-                    onPressed: () => _mutate('Flag'),
-                    icon: const Icon(Icons.flag_outlined),
-                    label: const Text('Flag'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => _mutate('Unflag'),
-                    icon: const Icon(Icons.outlined_flag),
-                    label: const Text('Unflag'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => _mutate('Quarantine'),
-                    icon: const Icon(Icons.archive_outlined),
-                    label: const Text('Move to quarantine'),
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                ? Center(child: Text(_error!))
-                : _items.isEmpty
-                ? const Center(child: Text('No pictures match these filters.'))
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final columns = (constraints.maxWidth / _thumbnailSize)
-                          .floor()
-                          .clamp(2, 8);
-                      return GridView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.all(14),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: columns,
-                          crossAxisSpacing: 10,
-                          mainAxisSpacing: 10,
-                          childAspectRatio: 1.18,
-                        ),
-                        itemCount: _items.length + (_loadingMore ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (index >= _items.length) {
-                            return const Center(
-                              child: CircularProgressIndicator(),
-                            );
-                          }
-                          final item = _items[index];
-                          final key = _key(item);
-                          final chosen = _selected.contains(key);
-                          return _PictureTile(
-                            api: widget.api,
-                            dataset: widget.dataset,
-                            item: item,
-                            classNames: widget.classNames,
-                            showBoxes: _showBoxes,
-                            selected: chosen,
-                            onTap: () async {
-                              if (_selected.isNotEmpty ||
-                                  HardwareKeyboard.instance.isShiftPressed) {
-                                _selectRange(index, key);
-                                return;
+              const Divider(height: 1),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _error != null
+                    ? Center(child: Text(_error!))
+                    : _items.isEmpty
+                    ? const Center(child: Text('No pictures match these filters.'))
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final columns = (constraints.maxWidth / _thumbnailSize).floor().clamp(2, 8);
+                          return GridView.builder(
+                            controller: _scroll,
+                            padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
+                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: columns,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                              childAspectRatio: 1.18,
+                            ),
+                            itemCount: _items.length + (_loadingMore ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index >= _items.length) {
+                                return const Center(child: CircularProgressIndicator());
                               }
-                              // full-screen editor over the pictures this gallery shows (look + fix boxes in one place)
-                              final changed = await Navigator.of(context).push<bool>(
-                                MaterialPageRoute(
-                                  builder: (_) => DatasetLabelEditor(
-                                    api: widget.api,
-                                    dataset: widget.dataset,
-                                    classNames: widget.classNames,
-                                    items: List.of(_items),
-                                    start: index,
-                                    readOnly: widget.training,
-                                  ),
-                                ),
+                              final item = _items[index];
+                              final key = _key(item);
+                              return _PictureTile(
+                                api: widget.api,
+                                dataset: widget.dataset,
+                                item: item,
+                                classNames: widget.classNames,
+                                showBoxes: _showBoxes,
+                                selected: _selected.contains(key),
+                                onTap: () async {
+                                  if (_selected.isNotEmpty ||
+                                      HardwareKeyboard.instance.isShiftPressed ||
+                                      HardwareKeyboard.instance.isControlPressed) {
+                                    _selectRange(index, key, force: true);
+                                    return;
+                                  }
+                                  // full-screen editor over the pictures this gallery shows (look + fix boxes in one place)
+                                  final changed = await Navigator.of(context).push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) => DatasetLabelEditor(
+                                        api: widget.api,
+                                        dataset: widget.dataset,
+                                        classNames: widget.classNames,
+                                        items: List.of(_items),
+                                        start: index,
+                                        readOnly: widget.training,
+                                      ),
+                                    ),
+                                  );
+                                  await _afterBulk(changed == true);
+                                },
+                                onLongPress: () => _selectRange(index, key, force: true),
                               );
-                              if (changed == true) {
-                                await _reload();
-                                await widget.onRefreshDataset();
-                              }
                             },
-                            onLongPress: () =>
-                                _selectRange(index, key, force: true),
                           );
                         },
-                      );
-                    },
-                  ),
+                      ),
+              ),
+            ],
           ),
-          if (_canUndo)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: _undo,
-                icon: const Icon(Icons.undo),
-                label: const Text('Undo latest change'),
+          // ── what to do with the picked pictures: floats, never pushes the grid ──
+          if (_selected.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 18,
+              child: Center(
+                child: Material(
+                  key: const Key('gallery-selection-bar'),
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(28),
+                  color: Theme.of(context).colorScheme.inverseSurface,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(width: 8),
+                        Text('${_count(_selected.length)} selected',
+                            style: TextStyle(color: Theme.of(context).colorScheme.onInverseSurface)),
+                        const SizedBox(width: 10),
+                        for (final (icon, label, action) in [
+                          (Icons.edit_outlined, 'Change class', 'class'),
+                          (Icons.flag_outlined, 'Flag', 'Flag'),
+                          (Icons.outlined_flag, 'Unflag', 'Unflag'),
+                          (Icons.archive_outlined, 'Quarantine', 'Quarantine'),
+                        ])
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                                foregroundColor: Theme.of(context).colorScheme.onInverseSurface),
+                            onPressed: widget.training && action != 'Flag' && action != 'Unflag'
+                                ? null
+                                : () async {
+                                    if (action == 'class') {
+                                      await _afterBulk(await changeClassOfSelection(context,
+                                          api: widget.api,
+                                          dataset: widget.dataset,
+                                          classNames: widget.classNames,
+                                          pictures: _selectedPictures));
+                                    } else {
+                                      await _mutate(action);
+                                    }
+                                  },
+                            icon: Icon(icon, size: 18),
+                            label: Text(label),
+                          ),
+                        IconButton(
+                          tooltip: 'Clear selection (Esc)',
+                          onPressed: () => setState(_selected.clear),
+                          icon: Icon(Icons.close, size: 18, color: Theme.of(context).colorScheme.onInverseSurface),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
         ],
       ),
     );
   }
-}
-
-Widget _dropdown(
-  String label,
-  String value,
-  List<String> values,
-  ValueChanged<String> onChanged, {
-  Map<String, String> labels = const {},
-}) {
-  final safeValue = values.contains(value) ? value : values.first;
-  return DropdownButtonHideUnderline(
-    child: DropdownButton<String>(
-      value: safeValue,
-      hint: Text(label),
-      items: [
-        for (final v in values)
-          DropdownMenuItem(
-            value: v,
-            child: Text(labels[v] ?? (v == 'all' ? '$label: all' : v)),
-          ),
-      ],
-      onChanged: (v) {
-        if (v != null) onChanged(v);
-      },
-    ),
-  );
 }
 
 class _PictureTile extends StatelessWidget {

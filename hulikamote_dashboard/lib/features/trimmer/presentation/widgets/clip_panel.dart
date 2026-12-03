@@ -7,7 +7,8 @@ import '../../domain/time_format.dart';
 import '../../domain/trim_session.dart';
 import '../../domain/trimmer_controller.dart';
 import 'time_field.dart';
-import 'trim_setup_dialog.dart';
+import 'camera_card.dart' show undrawn;
+import '../../../forensic/domain/violation_catalog.dart';
 import 'trim_timeline.dart' show clipColor;
 import 'label_palette.dart' show labelColor;
 
@@ -159,19 +160,26 @@ class ClipPanel extends StatelessWidget {
     ]);
   }
 
-  Future<void> _exportBenchmark() async {
+  Future<void> _exportBenchmark(BuildContext context) async {
+    final missing = undrawn(session, controller);
+    if (missing.isNotEmpty) {
+      final names = missing.map((k) => ViolationCatalog.of(k).label).join(', ');
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Road not drawn'),
+          content: Text('$names cannot be scored until it is drawn in "This camera" (top of this panel). Export anyway?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Draw first')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Export anyway')),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
     final ok = await controller.exportBenchmark(session);
     onMessage(ok ? (controller.benchNote ?? 'Exporting.') : (controller.error ?? 'Could not start the export.'));
     controller.clearError();
-  }
-
-  /// Opens the setup editor on the open video's picture at the playhead; the saved setup is picked at once (and is in the Live Monitor's list too).
-  Future<void> _setupHere(BuildContext context) async {
-    final id = await showTrimSetupDialog(context, videoPath: session.path, videoName: session.name, seconds: position.value);
-    if (id == null) return;
-    await controller.loadSetups();
-    controller.setSetup(id);
-    onMessage('Setup saved and picked. It is in the Live Monitor list too.');
   }
 
   Widget _benchmarkFooter(BuildContext context) {
@@ -190,33 +198,11 @@ class ClipPanel extends StatelessWidget {
         style: Fx.caption(context),
       ),
       const SizedBox(height: Fx.s8),
-      DropdownButtonFormField<String?>(
-        key: const ValueKey('bench-setup'),
-        isExpanded: true,
-        initialValue: controller.setupId,
-        decoration: const InputDecoration(
-          isDense: true,
-          labelText: 'Setup with the zones and overlays',
-          helperText: 'A saved setup of this camera view. Zone rules (parking, counterflow ...) are scored inside its zones.',
-          helperMaxLines: 2,
-          border: OutlineInputBorder(),
-        ),
-        items: [
-          const DropdownMenuItem<String?>(value: null, child: Text('None (no zones)')),
-          for (final s in controller.setups)
-            DropdownMenuItem<String?>(value: s.id, child: Text('${s.name}  ·  ${s.violations.length} violations', overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: controller.setSetup,
+      Text(
+        'Camera: ${session.cameraTag}  ·  Road: ${controller.activeSetup?.name ?? 'nothing drawn'}',
+        style: Fx.caption(context).copyWith(fontWeight: FontWeight.w600),
       ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          key: const ValueKey('bench-setup-here'),
-          onPressed: () => _setupHere(context),
-          icon: const Icon(Icons.draw_outlined, size: 18),
-          label: const Text('Set up here (draw zones and signs on this video)'),
-        ),
-      ),
+      const SizedBox(height: Fx.s4),
       // a setting shows only when a slice waiting to be exported has the violation it belongs to
       if (session.pendingHas((k) => k == 'counterflow'))
         SwitchListTile(
@@ -280,7 +266,7 @@ class ClipPanel extends StatelessWidget {
       const SizedBox(height: Fx.s4),
       FilledButton.icon(
         key: const ValueKey('export-benchmark'),
-        onPressed: pending == 0 ? null : _exportBenchmark,
+        onPressed: pending == 0 ? null : () => _exportBenchmark(context),
         icon: const Icon(Icons.rocket_launch_outlined, size: 18),
         label: Text(pending == 0 ? 'Export to benchmark' : 'Export $pending to benchmark'),
         style: FilledButton.styleFrom(minimumSize: const Size(0, 46)),

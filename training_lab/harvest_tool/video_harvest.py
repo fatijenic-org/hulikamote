@@ -25,7 +25,7 @@ from pathlib import Path
 import cv2
 
 from .collect import SUGGEST_CONF, Detectors, suggest
-from .config import FOCUS_MODELS, MODELS, Paths, base_model, class_names, dataset_class_ids, known_model
+from .config import FOCUS_MODELS, MODELS, Paths, base_model, class_names, dataset_class_ids, dataset_key, detector_class_ids, known_model
 from .frames import CROPS_FOR, FRAME_CONF, INTENT, MIN_SIDE, VEHICLES, _crop, _name, anchor_boxes, anchor_names
 from .store import FOLDER_SOURCE, Item, Store, make_id
 
@@ -94,7 +94,7 @@ def video_name(paths: Paths, batch_task: str) -> str:
 # ── what each model is short of ──
 def _class_counts(paths: Paths, model: str) -> tuple[list[str], dict[int, int]]:
     """(class names, boxes per class number) of a model's dataset: every label file of train, val and test."""
-    big = base_model(model)
+    big = dataset_key(model)
     names = class_names(paths, big)
     counts: dict[int, int] = {}
     root = paths.datasets / big / "labels"
@@ -139,7 +139,7 @@ def _boxes_for(model: str, paths: Paths, det, picture, finder, anchor: list[str]
     if det is None:
         return None
     if model in FOCUS_MODELS:
-        ids = dataset_class_ids(paths, model)
+        ids = detector_class_ids(paths, model)
         return [[ids.index(d.cls), *d.yolo(w, h)[1:]] for d in det.detect(picture, conf=SUGGEST_CONF) if d.cls in ids]
     return suggest(det, picture, INTENT[model], w, h)
 

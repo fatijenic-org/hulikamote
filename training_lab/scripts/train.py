@@ -81,7 +81,7 @@ def train(model_name: str, epochs: int | None, imgsz: int | None, batch: int | N
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True,
-                        choices=["primary_anchor", "helmet_specialist", "plate_specialist", "cabin_specialist", "sign_detector"],
+                        choices=["primary_anchor", "helmet_specialist", "plate_specialist", "cabin_specialist", "sign_detector", "mirror_specialist"],
                         help="Which specialist model to train")
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--imgsz",  type=int, default=None)

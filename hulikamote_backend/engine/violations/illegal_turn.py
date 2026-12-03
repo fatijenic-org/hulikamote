@@ -10,8 +10,12 @@ that goes straight on is not a turn; a long gentle bend of the road is not a tur
 Four kinds of zone:
   - Whole picture (nothing drawn, no sign): the whole picture is the zone and the enforcer sets which turns are banned at this camera
     (banned_turns: "left" and / or "right", as the driver sees them). Both switched off: the rule does not apply.
-  - Overlay sign (engine/overlay_objects.py "no_left_turn" / "no_right_turn"): the operator places a sign on the picture and sizes its
-    box; the box is the zone and the sign says which turn is banned in it. Drawn on the evidence photos and the result video only.
+  - Sign on no road (placed by hand, or found by the road-sign model: "Find the signs on the picture", engine/sign_finder.py): NO zone is
+    needed. The sign watches a wide circle around where it stands (the junction just past it: SIGN_REACH x its box, at least
+    MIN_SIGN_REACH reference pixels), and "ahead" is the LEARNED traffic flow next to the sign (engine/flow_field.py): only vehicles
+    that came in along that flow count. The way the sign faces picks the side of a two-way road (front: traffic driving away from the
+    camera reads it; back: traffic coming toward it). Until the flow is learned, every vehicle in the circle is judged.
+    The sign says which turn is banned. Drawn on the evidence photos and the result video only.
   - Sign on a road (Live setup): a no-left / no-right turn sign linked to a road with a direction. Found by the sign detector
     ("Find the signs on the picture", engine/sign_finder.py classes no_left_turn / no_right_turn) or placed by hand. The ROAD is the zone,
     the road's arrow is "ahead" (only traffic that came in along it counts), and the sign's class is the banned side. The camera only
@@ -27,6 +31,7 @@ import math
 from engine import loading_signs, overlay_objects
 from engine.track_stitcher import compute_signature
 from engine.violations.base import Violation
+from engine.violations.box_signs import near_area
 from engine.violations.geometry import TURN_ALIGN_COS, dot, point_in_polygon, unit, vectors_of
 from engine.violations.turn_watch import TurnWatch
 
@@ -34,6 +39,9 @@ SIGN_SIDES = {"no_left_turn": "left", "no_right_turn": "right"}     # sign kind 
 DEFAULT_SIGN = "no_left_turn"
 APPROACH_COS = math.cos(math.radians(60.0))     # it came in along the road's arrow: within 60 degrees of it
 TURN_ARROW_FIELDS = ("turn_arrow_left", "turn_arrow_right")
+SIGN_REACH = 6.0                # a sign on no road watches a circle of 6 sign-box sizes around it
+MIN_SIGN_REACH = 300.0          # reference pixels (1920x1080)
+FLOW_REFRESH_S = 2.0            # how often the flow next to a free sign is read again
 
 
 def sides_of(raw, default=("left",)) -> list[str]:
@@ -83,6 +91,9 @@ class IllegalTurn(Violation):
                 zone["sign_kind"] = kind
                 if raw.get("sign_linked"):
                     zone["sign_linked"] = True           # the zone is the road the sign was put on: only the sign is drawn, not the road
+                if raw.get("flow_approach"):
+                    zone["flow_approach"] = True         # a sign on no road: "ahead" is read from the learned traffic flow (prepare)
+                    zone["facing"] = raw.get("facing")
                 zone.update(overlay_objects.parsed_fields(raw, zone["polygon"], kind))
             return zone
         vectors = vectors_of(raw) or [(0.0, 0.0)]
@@ -127,14 +138,65 @@ class IllegalTurn(Violation):
             if sign.get("road") in on_road:
                 continue                                 # already the road's zone above
             kind = sign.get("kind") if sign.get("kind") in SIGN_SIDES else DEFAULT_SIGN
-            zones.append({"coordinates": loading_signs.polygon(sign), "banned_turns": [SIGN_SIDES[kind]], "sign": True, "sign_kind": kind,
-                          **overlay_objects.zone_fields(sign, kind, cfg)})
+            # no road: a wide circle around the sign is watched and the learned flow says "ahead" (no zone to draw)
+            zones.append({"coordinates": near_area(sign, SIGN_REACH, minimum=MIN_SIGN_REACH),
+                          "banned_turns": [SIGN_SIDES[kind]], "sign": True, "sign_kind": kind, "sign_linked": True,
+                          "flow_approach": True, "facing": sign.get("facing"), **overlay_objects.zone_fields(sign, kind, cfg)})
         return zones
 
     # ── judging ──
     def prepare(self, pipe, frame, detections, zones, t):
         """Once per picture: keep it, so the colours of a vehicle can be looked at when its turn is about to be believed."""
         pipe.ledger_manager.turn_frame = frame
+        flow = getattr(pipe, "flow", None)
+        if flow is None:
+            return
+        h, w = frame.shape[:2]
+        cache = self.__dict__.setdefault("_flow_cache", {})
+        for zone in zones:
+            if not zone.get("flow_approach") or not zone.get("sign_points"):
+                continue
+            sx, sy = zone["sign_points"][0]
+            key = (round(sx), round(sy), zone.get("facing"))
+            when, approach = cache.get(key, (None, None))
+            if when is None or t - when >= FLOW_REFRESH_S or t < when:
+                approach = self._flow_near(flow, zone["polygon"], (sx, sy), zone.get("facing"), w, h)
+                cache[key] = (t, approach)
+            if approach is not None:
+                zone["approach"] = approach
+            else:
+                zone.pop("approach", None)
+
+    @staticmethod
+    def _flow_near(flow, polygon, at, facing, w, h):
+        """The direction traffic drives in next to the sign: the learned cell nearest the sign inside its circle. On a road with one
+        clear direction that direction; on a two-way road the side the sign's facing picks (front = away from the camera, up the
+        picture; back = toward it). None while nothing near the sign is learned."""
+        xs, ys = [p[0] for p in polygon], [p[1] for p in polygon]
+        best = None
+        for i in range(7):
+            for j in range(7):
+                x = min(xs) + (max(xs) - min(xs)) * i / 6
+                y = min(ys) + (max(ys) - min(ys)) * j / 6
+                if not (0 <= x < w and 0 <= y < h) or not point_in_polygon(x, y, polygon):
+                    continue
+                d = flow.dominant(x, y, w, h)
+                axis = flow.road_axis(x, y, w, h)
+                if d is None and axis is None:
+                    continue
+                if d is not None and d["share"] >= 0.70:
+                    direction = d["direction"]                # one clear direction here: that is the way in
+                elif axis is not None:
+                    direction = axis
+                    want_up = facing != "back"               # front (or unknown): the traffic that reads it drives away = up
+                    if (direction[1] < 0) != want_up:
+                        direction = (-direction[0], -direction[1])
+                else:
+                    continue
+                dist = (x - at[0]) ** 2 + (y - at[1]) ** 2
+                if best is None or dist < best[0]:
+                    best = (dist, direction)
+        return best[1] if best else None
 
     @staticmethod
     def _signature(mgr, ledger):

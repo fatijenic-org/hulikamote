@@ -28,7 +28,8 @@ from PIL import Image
 
 from .accept import VAL_SHARE, is_training, pick_split
 from .collect import SUGGEST_CONF, Detectors, suggest
-from .config import FOCUS_MODELS, MODELS, Paths, base_model, class_names, dataset_class_ids, dataset_class_names, known_model, model_spec
+from .config import (FOCUS_MODELS, MODELS, Paths, base_model, class_names, dataset_class_ids, dataset_class_names, dataset_key,
+                     detector_class_ids, known_model, model_spec)
 from . import ledger, pii_blur
 from .frames import FRAME_CONF, anchor_boxes, anchor_names
 from .store import FOLDER_SOURCE, Item, Store, make_id, yolo_text
@@ -149,7 +150,7 @@ def suggest_batch(paths: Paths, store: Store, model: str, task: str, n: int = 40
         if det is None or item.state != "label" or item.suggested:
             boxes = []
         elif model in FOCUS_MODELS:                          # the big model's guess, kept to this class only (renumbered)
-            ids = dataset_class_ids(paths, model)
+            ids = detector_class_ids(paths, model)
             boxes = [[ids.index(d.cls), *d.yolo(w, h)[1:]] for d in det.detect(img, conf=SUGGEST_CONF) if d.cls in ids]
         elif model == "primary_anchor":
             boxes = anchor_boxes(det.detect(img, conf=FRAME_CONF), det.names, anchor_names(paths), w, h)
@@ -209,8 +210,8 @@ class Exporter:
         self.keep_view = keep_view          # leave the inbox link, so the labelling screen can still show a picture it just sent
         self.names = dataset_class_names(paths, model)       # the dataset's own class list (a focus target: its big model's)
         self.ids = dataset_class_ids(paths, model)            # labelling class number -> dataset class number
-        self.out = Path(dest) / model
-        big = base_model(model)
+        self.out = Path(dest) / dataset_key(model)
+        big = dataset_key(model)
         if _inside(self.out, paths.datasets / big) and is_training(big):
             raise RuntimeError(f"{model_spec(big)['title']} is training right now, and that folder is its dataset.")
         for folder in {Path(i.src_path).parent for i in store.items(model, ("label", "check", "ready", "skipped"), task=task) if i.src_path}:
@@ -320,7 +321,7 @@ def export(paths: Paths, store: Store, model: str, task: str, dest, move: bool =
     if not ready:                                          # nothing to write: leave the destination alone
         return {"model": model, "task": task, "ready": 0, "exported": 0, "train": 0, "val": 0, "empty_labels": 0,
                 "duplicates": 0, "unreadable": 0, "missing": 0, "failed": 0, "moved": bool(move), "per_class": {},
-                "blurred_pictures": 0, "blurred_regions": 0, "dest": str(Path(dest) / model)}
+                "blurred_pictures": 0, "blurred_regions": 0, "dest": str(Path(dest) / dataset_key(model))}
     exporter = Exporter(paths, store, model, task, dest, move, val_share)
     exporter.result["ready"] = len(ready)
     for item in ready:

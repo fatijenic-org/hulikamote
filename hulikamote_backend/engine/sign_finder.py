@@ -14,6 +14,8 @@ Class names it understands (the rest are ignored):
     tricycle_on_highway   no_tricycles
     illegal_turn      no_left_turn, no_right_turn   (linked to its road: that road's arrow is "ahead", see engine/violations/illegal_turn.py)
     illegal_u_turn    no_u_turn      (the road the sign stands on becomes the no-U-turn area, see engine/violations/illegal_u_turn.py)
+    illegal_loading   no_loading     (linked to its road: the stretch of road near the sign, see engine/violations/box_signs.py)
+    illegal_parking   no_parking
 Add the suffix `_back` for a sign seen from behind (`bus_only_back`): its plate faces away from the camera, so it is read by traffic that
 comes toward the camera. A sign seen from the front is read by traffic that drives away from it.
 
@@ -40,6 +42,8 @@ RULE_CLASSES = {
     "tricycle_on_highway": {"no_tricycles"},
     "illegal_turn": {"no_left_turn", "no_right_turn"},    # the class says the banned side; the road the sign is on gives "ahead"
     "illegal_u_turn": {"no_u_turn"},
+    "illegal_loading": {"no_loading"},        # a found plate becomes a no-loading box, linked to its road by the setup
+    "illegal_parking": {"no_parking"},
 }
 
 _cache: dict = {"key": None, "session": None, "names": []}
@@ -95,7 +99,7 @@ def find(frame: np.ndarray, rule: str, min_conf: float = MIN_CONF) -> list[dict]
         raise RuntimeError("There is no sign detector yet. Put a trained one in models/Sign Detectors (see engine/sign_finder.py).")
     wanted = RULE_CLASSES.get(rule)
     if wanted is None:
-        raise RuntimeError("Signs are found for Restricted lane, Truck ban, Tricycle ban and Illegal U-turn.")
+        raise RuntimeError("Signs are found for Restricted lane, Truck ban, Tricycle ban, Illegal turn, Illegal U-turn, Illegal loading and Illegal parking.")
     h, w = frame.shape[:2]
     found: list[dict] = []
     for x0, y0, x1, y1 in _tiles(w, h):

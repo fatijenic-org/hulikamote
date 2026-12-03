@@ -22,6 +22,7 @@ class RoadMarkingMap {
     ('Road a no-trucks sign is put on', 'truck_ban'),
     ('Road a no-U-turn sign is put on', 'illegal_u_turn'),
     ('Sidewalk', 'sidewalk_driving'),
+    ('Road a no-loading sign is put on (the stretch near the sign)', 'illegal_loading'),
   ];
 
   /// Half the width of the band made around a stop line for "Red light" (the rule needs an area around the line, not only the line).
@@ -77,7 +78,7 @@ class RoadMarkingMap {
   }
 
   /// The rules whose signs can be put on a road of the Road step.
-  static const roadSignKeys = {'restricted_lane', 'illegal_turn', 'truck_ban', 'tricycle_on_highway', 'illegal_u_turn'};
+  static const roadSignKeys = {'restricted_lane', 'illegal_turn', 'truck_ban', 'tricycle_on_highway', 'illegal_u_turn', 'illegal_loading'};
 
   /// The roads a sign was put on, for [violationKey]: marking id -> the type of the first sign on it (a lane sign says the lane's type;
   /// null for the other rules).

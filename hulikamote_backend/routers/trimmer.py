@@ -144,6 +144,7 @@ class BenchRequest(BaseModel):
     setup_id: str | None = None     # a saved setup (zones, signs, settings of this camera view) to score the clips with
     incoming_two_wheelers: bool = False       # demo: judge motorcycles and tricycles that come toward the camera too
     overloading_max_riders: int | None = None  # demo: the most riders a motorcycle may carry (default 2)
+    camera: str = ""                # the camera (place) the video comes from: every clip is tagged with it (the proposal's camera tag)
 
 
 @router.post("/benchmark", status_code=202)
@@ -182,7 +183,8 @@ async def start_benchmark_cuts(req: BenchRequest):
     def after_for(clip: dict):
         def after(job: dict) -> None:
             labeler.register(clip, Path(job["output"]), bench_registry.BENCH, setup=setup, reverse_counterflow=req.reverse_counterflow,
-                             incoming_two_wheelers=req.incoming_two_wheelers, overloading_max_riders=req.overloading_max_riders)
+                             incoming_two_wheelers=req.incoming_two_wheelers, overloading_max_riders=req.overloading_max_riders,
+                             camera=req.camera.strip() or source.stem)
         return after
 
     try:
