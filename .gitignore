@@ -52,6 +52,7 @@ training_lab/datasets/sr_plates/
 
 # Harvest inbox: CCTV pictures + your decisions (local only, never committed)
 training_lab/harvest_inbox/
+training_lab/harvest_output/
 training_lab/labelled_ledger/
 training_lab/**/__pycache__/
 *.cache
@@ -106,3 +107,17 @@ benchmarks/_staging/
 # Car-matcher checkpoints of experiment / candidate runs (46 MB each); the deployed one lives in hulikamote_backend/engine/deep_sort/deep/checkpoint/
 training_lab/runs/reid/**/*.t7
 hulikamote_backend/road_presets.json
+
+# Where the photos are kept (the operator's choice) and the photo move: local state, never committed
+hulikamote_backend/snapshot_location.json
+hulikamote_backend/snapshot_move.json
+hulikamote_backend/snapshot_move.log
+training_lab/datasets/sign_detector/
+
+# Synthetic crosswalk pictures: re-created by training_lab/scripts/make_crosswalk_dataset.py and tools/benchmark/crosswalk_synth.py
+training_lab/datasets/crosswalk_detector/
+training_lab/datasets/crosswalk_synth/
+
+# dataset storage moves (training_lab/data_tools/location.py)
+training_lab/_datasets_laptop_copy/
+training_lab/datasets/.*_incoming/

@@ -1,6 +1,8 @@
 # HULI-KAMOTE - notes for AI sessions
 
-Follow `docs/ORCHESTRATION_START.md` at the start and `docs/ORCHESTRATION_END.md` at the end of every session.
+Follow `docs/agentic_workflows/ORCHESTRATION_START.md` at the start and `docs/agentic_workflows/ORCHESTRATION_END.md` at the end of every session.
+The ledger lives in `docs/agentic_workflows/` (HANDOVER.md, SESSION_LOG.md, PROJECT_CONTEXT.md, ledger/handovers/). The ORCHESTRATION files still say `docs/HANDOVER.md`
+etc.: read those as `docs/agentic_workflows/...`. Never edit the ORCHESTRATION files.
 Use `hulikamote_backend/venv/Scripts/python.exe` as `python`.
 
 ## Look things up in the project map before reading many files
