@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import config, ledger
 from . import folder_labeller as folders
+from . import video_harvest
 from .accept import TrainingBusy, accept, training_models
 from .cars import car_counts, car_detail, car_list, check_car, fill_cars
 from .collect import COLLECT_VERSION, collect, refresh_suggestions
@@ -25,7 +26,7 @@ from .pairs import answer_pair
 from .sources import load_protected, review_counts
 from .store import FOLDER_SOURCE, Store, clean_boxes
 
-API_VERSION = 7        # 7 = Labeller-only targets (side mirror); 6 = send each picture right away; 5 = the Labeller (folder scan, export); the dashboard asks /api/ping and restarts a helper that is older than it needs
+API_VERSION = 12       # 12 = the Labeller sends into training_lab/datasets by default (harvest__ names, keeps data.yaml); 11 = several videos in a row, batches of pictures (video/batches); 10 = finished pictures can be listed again (queue done=1); 9 = Harvest a video, several models, counts in the background; 8 = Harvest a video (one model); 7 = Harvest a video; 7 = Labeller-only targets (side mirror); 6 = send each picture right away; 5 = the Labeller (folder scan, export); the dashboard asks /api/ping and restarts a helper that is older than it needs
 
 PAGE = Path(__file__).with_name("page.html")
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -87,6 +88,9 @@ class HarvestApp:
         self._live: dict[str, folders.Exporter] = {}      # "model:folder task" -> the exporter that sends each finished picture right away
         self._labeller = {"running": False, "kind": None, "summary": None, "error": None, "task": None}
         self._lock = threading.Lock()
+        self._video = video_harvest.VideoHarvest(self.paths, self.store)
+        self._needs = None            # (when, list) of video_harvest.needs, counted in the background
+        self._needs_busy = False
 
     def _publish(self, busy: set | None = None) -> None:
         """Keep harvest_inbox/gallery.json (what the Forensic Analyzer's Harvest tab shows) current.
@@ -133,12 +137,13 @@ class HarvestApp:
             raise ValueError(f"not an analysis id: {task!r}")
         return task
 
-    def queue(self, model: str, limit: int = 200, task: str | None = None) -> dict:
-        """The pictures waiting for a human, most likely wrong first. `task` = only that one analysis."""
+    def queue(self, model: str, limit: int = 200, task: str | None = None, done: bool = False) -> dict:
+        """The pictures waiting for a human, most likely wrong first. `task` = only that one analysis.
+        `done` = the pictures a person already finished (and not yet sent to a dataset), to look at or change them."""
         if not known_model(model):
             raise KeyError(model)
         task = self._task(task)
-        items = self.store.queue(model, limit, task)
+        items = self.store.items(model, ("ready", "skipped"), limit, task) if (done and task) else self.store.queue(model, limit, task)
         if task and task.startswith("folder_"):             # the Labeller's pictures stay in their folder: make this page showable
             items = folders.prepare(self.store, items)
         classes, help_ = safe_classes(self.paths, model), dict(CLASS_HELP.get(model, {}))
@@ -313,6 +318,51 @@ class HarvestApp:
             raise ValueError("choose the folder to move the finished pictures to (a full path)")
         return self._start_job("export", task, lambda: folders.export(self.paths, self.store, model, task, dest, bool(move)))
 
+    # ── Harvest a video: one video in, pictures to label out (see video_harvest.py) ──
+    def video_needs(self) -> dict:
+        """What each model is short of, shortest first. Counting a big dataset takes a while, so it runs in the background:
+        the models are listed at once (without numbers) and `ready` turns true when the numbers are in."""
+        with self._lock:
+            fresh = self._needs is not None and time.time() - self._needs[0] < 600
+            if not fresh and not self._needs_busy:
+                self._needs_busy = True
+
+                def work():
+                    try:
+                        self._needs = (time.time(), video_harvest.needs(self.paths))
+                    finally:
+                        self._needs_busy = False
+
+                threading.Thread(target=work, daemon=True, name="video-needs").start()
+            cached = self._needs
+        models = cached[1] if cached else [
+            {"model": k, "title": v["title"], "does": v["does"], "classes": [], "goal": video_harvest.GOAL_PER_CLASS,
+             "weakest": None, "short": 0, "need": ""} for k, v in {**MODELS, **FOCUS_MODELS}.items()]
+        return {"models": models, "ready": cached is not None, "default_dest": str(self.paths.datasets)}   # straight into the datasets the Datasets tab shows
+
+    def video_status(self) -> dict:
+        return self._video.status()
+
+    def video_batches(self, model: str) -> dict:
+        """The batches of pictures made from videos for one model that still hold pictures not sent to a dataset yet."""
+        if not known_model(model):
+            raise KeyError(model)
+        out = []
+        for b in self.store.batches(model):
+            waiting, finished, unsure = b["check"] + b["label"], b["ready"], b["skipped"]
+            if waiting + finished == 0:
+                continue                                       # nothing left to label or to send ("not sure" pictures stay out of training)
+            out.append({"task": b["task"], "video": video_harvest.video_name(self.paths, b["task"]),
+                        "number": int(b["task"][-3:]), "total": waiting + finished + unsure,
+                        "waiting": waiting, "finished": finished, "unsure": unsure, "sent": b["accepted"]})
+        return {"model": model, "batches": out}
+
+    def video_start(self, models, videos) -> dict:
+        return self._video.start(models, videos)
+
+    def video_stop(self) -> dict:
+        return self._video.stop()
+
     def start_collect(self, task: str | None = None) -> dict:
         """Gather pictures from the saved analyses in the background: one analysis, or all of them."""
         task = self._task(task)
@@ -378,7 +428,7 @@ def make_server(app: HarvestApp, port: int = 8765, token: str | None = None) -> 
                 if method == "GET" and path == "/api/board":
                     return self._json(200, app.board())
                 if method == "GET" and path == "/api/queue":
-                    return self._json(200, app.queue((q.get("model") or [""])[0], task=(q.get("task") or [None])[0]))
+                    return self._json(200, app.queue((q.get("model") or [""])[0], task=(q.get("task") or [None])[0], done=(q.get("done") or ["0"])[0] == "1"))
                 if method == "GET" and path == "/api/session":
                     return self._json(200, app.session((q.get("task") or [None])[0]))
                 if method == "GET" and path == "/api/cars":
@@ -425,6 +475,17 @@ def make_server(app: HarvestApp, port: int = 8765, token: str | None = None) -> 
                 if method == "POST" and path == "/api/labeller/export":
                     return self._json(200, app.labeller_export(str(body.get("model", "")), body.get("task"),
                                                                str(body.get("dest", "")), body.get("move", True)))
+                if method == "GET" and path == "/api/video/needs":
+                    return self._json(200, app.video_needs())
+                if method == "GET" and path == "/api/video":
+                    return self._json(200, app.video_status())
+                if method == "GET" and path == "/api/video/batches":
+                    return self._json(200, app.video_batches((q.get("model") or [""])[0]))
+                if method == "POST" and path == "/api/video/start":
+                    videos = body.get("videos") or [str(body.get("video", ""))]
+                    return self._json(200, app.video_start(body.get("models") or [str(body.get("model", ""))], [str(v) for v in videos]))
+                if method == "POST" and path == "/api/video/stop":
+                    return self._json(200, app.video_stop())
                 if method == "GET" and path == "/api/ping":
                     return self._json(200, {"ok": True, "api": API_VERSION})
                 return self._json(404, {"error": "not found"})

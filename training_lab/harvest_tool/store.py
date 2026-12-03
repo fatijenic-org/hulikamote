@@ -340,6 +340,19 @@ class Store:
                 "skipped": c.get("skipped", 0), "accepted": c.get("accepted", 0),
                 "needs_eyes": c.get("check", 0) + c.get("label", 0)}
 
+    def batches(self, model: str) -> list[dict]:
+        """The batches of video pictures of one model (tasks named folder_<8>_b<NNN>), oldest first, with where each one stands."""
+        with closing(self._connect()) as con:
+            rows = con.execute("SELECT task_id, state, COUNT(*) n, MIN(created) c FROM items WHERE model=? AND source=? "
+                               "AND task_id GLOB 'folder_????????_b???' GROUP BY task_id, state", (model, FOLDER_SOURCE)).fetchall()
+        out: dict[str, dict] = {}
+        for r in rows:
+            b = out.setdefault(r["task_id"], {"task": r["task_id"], "created": r["c"] or 0.0, "check": 0, "label": 0, "ready": 0,
+                                              "skipped": 0, "accepted": 0})
+            b[r["state"]] = b.get(r["state"], 0) + r["n"]
+            b["created"] = min(b["created"], r["c"] or 0.0)
+        return sorted(out.values(), key=lambda b: (b["created"], b["task"]))
+
     def has_task(self, task: str) -> bool:
         """True once anything of that analysis was collected (even if every picture was decided since)."""
         with closing(self._connect()) as con:
