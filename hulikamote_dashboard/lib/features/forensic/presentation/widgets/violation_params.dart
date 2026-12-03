@@ -51,6 +51,17 @@ class ViolationParams extends StatelessWidget {
       if (violationKey == 'illegal_turn')
         _chips(context, 'Turns that are NOT allowed. Used for the whole picture and for the roads marked in the Road step. Both off: this check does not apply.', 'banned_turns',
             options: const ['left', 'right']),
+      if (violationKey == 'overtaking_on_right')
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _slider(context, 'How many lanes go the same way on this road?', 'one_way_lanes', 1, 4, suffix: 'lanes', integer: true, fallback: 1),
+          Text(
+            ((cfg['one_way_lanes'] as num?) ?? 1) >= 2
+                ? 'Two or more lanes the same way: passing on the right is legal here, so nothing is flagged.'
+                : 'One lane the same way: a vehicle that passes another one on its right is flagged.',
+            key: const ValueKey('lanes-hint'),
+            style: Fx.caption(context),
+          ),
+        ]),
       if (violationKey == 'double_parking')
         _slider(context, 'How long may a vehicle stand in the lane?', 'time_limit', 3, 120, suffix: 'seconds'),
       if (violationKey == 'sidewalk_driving')   // the truck ban bans trucks and the tricycle rule tricycles only: nothing to pick
@@ -111,8 +122,8 @@ class ViolationParams extends StatelessWidget {
   }
 
   Widget _slider(BuildContext context, String title, String key, double min, double max,
-      {required String suffix, bool integer = false}) {
-    final value = (cfg[key] as num).toDouble().clamp(min, max);
+      {required String suffix, bool integer = false, double? fallback}) {
+    final value = ((cfg[key] as num?)?.toDouble() ?? fallback ?? min).clamp(min, max).toDouble();   // a setup saved before the setting existed has none
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text(title, style: Fx.body(context))),

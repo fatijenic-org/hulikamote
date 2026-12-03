@@ -16,11 +16,12 @@ Future<void> openHarvestLabeler(
   required HarvestLabeling labeling,
   required LabelModelInfo model,
   String? taskId,
+  LabelQueue? preload,
 }) {
   return Navigator.of(context, rootNavigator: true).push<void>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => HarvestLabeler(labeling: labeling, model: model, taskId: taskId),
+      builder: (_) => HarvestLabeler(labeling: labeling, model: model, taskId: taskId, preload: preload),
     ),
   );
 }
@@ -50,11 +51,14 @@ class _Box {
 
 enum _Drag { none, draw, move, resize, pan }
 
-/// Full-screen, one picture at a time. The picture shows the model's boxes: Enter keeps them, drag to draw or move one,
+/// Full-screen, one picture at a time. The picture shows the model's boxes: E keeps them, drag to draw or move one,
 /// pull a corner to fix it, Delete removes it, N = nothing here, S = not sure. Every answer is saved at once.
 /// Zoom (mouse wheel, + / - , the buttons on top, 0 = fit) to place a small box exactly; hold Space and drag to move the zoomed picture.
 class HarvestLabeler extends StatefulWidget {
-  const HarvestLabeler({super.key, required this.labeling, required this.model, this.taskId});
+  const HarvestLabeler({super.key, required this.labeling, required this.model, this.taskId, this.preload});
+
+  /// A queue that is already fetched (for example the pictures a person finished, to change them): shown instead of asking for the waiting ones.
+  final LabelQueue? preload;
 
   final HarvestLabeling labeling;
   final LabelModelInfo model;
@@ -79,6 +83,39 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
   List<_Box> _blurBoxes = []; // areas to blur in the saved picture: the Labeller's separate layer, never labels
   bool _blurMode = false; // the Blur tool is on: drawing, moving and deleting act on the blur layer
   List<_Box> get _boxes => _blurMode ? _blurBoxes : _labelBoxes; // the layer being edited
+
+  // undo / redo: what the boxes (and blur areas) looked like before each change, for the picture on screen
+  final List<({List<_Box> labels, List<_Box> blur})> _undo = [];
+  final List<({List<_Box> labels, List<_Box> blur})> _redo = [];
+
+  ({List<_Box> labels, List<_Box> blur}) _snapshot() =>
+      (labels: [for (final b in _labelBoxes) b.copy()], blur: [for (final b in _blurBoxes) b.copy()]);
+
+  /// Call BEFORE a change to the boxes: Ctrl+Z comes back to this moment.
+  void _remember() {
+    _undo.add(_snapshot());
+    if (_undo.length > 60) _undo.removeAt(0);
+    _redo.clear();
+  }
+
+  void _restore(({List<_Box> labels, List<_Box> blur}) s) {
+    _labelBoxes = s.labels;
+    _blurBoxes = s.blur;
+    _selected = -1;
+    _drag = _Drag.none;
+  }
+
+  void _undoNow() {
+    if (_undo.isEmpty || _busy) return;
+    _redo.add(_snapshot());
+    setState(() => _restore(_undo.removeLast()));
+  }
+
+  void _redoNow() {
+    if (_redo.isEmpty || _busy) return;
+    _undo.add(_snapshot());
+    setState(() => _restore(_redo.removeLast()));
+  }
 
   int _selected = -1;
   int _cls = 0;
@@ -129,7 +166,7 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
       _queue = null;
     });
     try {
-      final q = await widget.labeling.queue(widget.model.key, taskId: widget.taskId);
+      final q = widget.preload ?? await widget.labeling.queue(widget.model.key, taskId: widget.taskId);
       if (!mounted) return;
       setState(() {
         _queue = q;
@@ -149,6 +186,8 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
     _selected = -1;
     _drag = _Drag.none;
     _error = null;
+    _undo.clear();
+    _redo.clear();
     _resetZoom(); // every new picture starts fitted
     if (item == null) {
       _labelBoxes = [];
@@ -224,6 +263,7 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
 
   void _deleteSelected() {
     if (_selected < 0 || _selected >= _boxes.length) return;
+    _remember();
     setState(() {
       _boxes.removeAt(_selected);
       _selected = -1;
@@ -246,7 +286,10 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
         _selected = -1;
       }
       _cls = cls;
-      if (_selected >= 0 && _selected < _boxes.length) _boxes[_selected].cls = cls;
+      if (_selected >= 0 && _selected < _boxes.length && _boxes[_selected].cls != cls) {
+        _remember();
+        _boxes[_selected].cls = cls;
+      }
     });
   }
 
@@ -259,7 +302,12 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
       return KeyEventResult.handled;
     }
     if (event is KeyUpEvent) return KeyEventResult.ignored;
-    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+    final ctrl = HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;
+    if (ctrl && key == LogicalKeyboardKey.keyZ) {
+      HardwareKeyboard.instance.isShiftPressed ? _redoNow() : _undoNow();
+    } else if (ctrl && key == LogicalKeyboardKey.keyY) {
+      _redoNow();
+    } else if (key == LogicalKeyboardKey.keyE) {
       _looksRight();
     } else if (key == LogicalKeyboardKey.keyN) {
       _nothingHere();
@@ -371,6 +419,7 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
       for (var k = 0; k < 4; k++) {
         final px = Offset(corners[k].dx * _canvas.width, corners[k].dy * _canvas.height);
         if ((px - d.localPosition).distance < 18 / _zoom) {
+          _remember();
           _drag = _Drag.resize;
           _anchor = corners[(k + 2) % 4];
           return;
@@ -380,6 +429,7 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
     // 2. inside a box: pick it and move it
     for (var k = _boxes.length - 1; k >= 0; k--) {
       if (_boxes[k].rect.contains(p)) {
+        _remember();
         setState(() => _selected = k);
         _drag = _Drag.move;
         _grab = p - _boxes[k].rect.center;
@@ -387,6 +437,7 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
       }
     }
     // 3. empty picture: draw a new box
+    _remember();
     _drag = _Drag.draw;
     _anchor = _clamp(p);
     setState(() {
@@ -492,6 +543,21 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
           Text(widget.model.tileName, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
           const Spacer(),
           if (_item != null) ...[
+            IconButton(
+              key: const Key('undo'),
+              tooltip: 'Undo (Ctrl+Z)',
+              color: Colors.white70,
+              icon: const Icon(Icons.undo),
+              onPressed: _undo.isEmpty ? null : _undoNow,
+            ),
+            IconButton(
+              key: const Key('redo'),
+              tooltip: 'Redo (Ctrl+Y)',
+              color: Colors.white70,
+              icon: const Icon(Icons.redo),
+              onPressed: _redo.isEmpty ? null : _redoNow,
+            ),
+            const SizedBox(width: 8),
             IconButton(
               key: const Key('zoom-out'),
               tooltip: 'Zoom out (-)',
@@ -707,7 +773,7 @@ class _HarvestLabelerState extends State<HarvestLabeler> {
                 key: const Key('looks-right'),
                 onPressed: (_busy || _labelBoxes.isEmpty) ? null : _looksRight,
                 icon: const Icon(Icons.check, size: 20),
-                label: const Text('Looks right  (Enter)'),
+                label: const Text('Looks right  (E)'),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF4CC38A),
                   foregroundColor: Colors.black87,

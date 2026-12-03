@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../forensic/data/forensic_api.dart';
@@ -16,6 +17,7 @@ import '../widgets/frame_picker_step.dart';
 import '../widgets/setup_preset_bar.dart';
 import '../widgets/road_markings_panel.dart';
 import '../widgets/setup_layers_dialog.dart';
+import '../widgets/snapshot_location_card.dart';
 
 /// What the setup hands back when it was opened with `deferApply`: the rules to send, and how many violations they switch on. The Live
 /// Monitor sends them itself, behind its "Processing" view, so the operator is back on the monitor the moment Apply is pressed.
@@ -25,6 +27,12 @@ class LiveSetupPending {
   final Map<String, dynamic> config;
   final int count;
   final bool clearTickets;
+}
+
+/// What the edit screen of a RUNNING monitor hands back when the operator pressed "Start over": the Live Monitor opens the setup again,
+/// on the same picture, with nothing loaded.
+class LiveSetupRestart {
+  const LiveSetupRestart();
 }
 
 /// "Set up violations" of the Live Monitor: the Forensic Analyzer's own steps (the same violations, zones and settings), drawn on ONE
@@ -42,9 +50,13 @@ class LiveSetupScreen extends StatefulWidget {
     required this.cameraApi,
     this.shot,
     this.chooseFrame = false,
+    this.startOver = false,
+    this.continueSaved = false,
     this.deferApply = false,
     this.api,
     this.media = const ForensicMedia(),
+    this.onDone,
+    this.reframe,
   }) : assert(chooseFrame || shot != null, 'Give the frozen picture, or let the operator choose one');
 
   final CameraApi cameraApi;
@@ -53,10 +65,25 @@ class LiveSetupScreen extends StatefulWidget {
   final Map<String, dynamic>? shot;
   final bool chooseFrame;
 
+  /// The monitor runs but the operator chose "Start over": the whole setup (road included) starts empty on the frozen picture.
+  final bool startOver;
+
+  /// Start was pressed and the operator chose "Continue": after the Frame step, the violations they set up before are loaded and edited
+  /// (no Road step, nothing is cleared).
+  final bool continueSaved;
+
   /// Apply does not wait for the backend: the screen closes at once and pops a [LiveSetupPending] for the caller to send.
   final bool deferApply;
   final ForensicApi? api;
   final ForensicMedia media;
+
+  /// Set when the setup is shown INSIDE the Live Monitor (beside the playing video) instead of as its own page: it is called with what
+  /// the page would pop (null = closed without changes, a [LiveSetupPending], a [LiveSetupRestart] or the count).
+  final ValueChanged<Object?>? onDone;
+
+  /// Inside the Live Monitor: a new frozen picture of the running video ("Use this frame"). The steps go on with every choice kept,
+  /// only the picture changes.
+  final ValueListenable<Map<String, dynamic>?>? reframe;
 
   @override
   State<LiveSetupScreen> createState() => _LiveSetupScreenState();
@@ -64,8 +91,15 @@ class LiveSetupScreen extends StatefulWidget {
 
 class _LiveSetupScreenState extends State<LiveSetupScreen> {
   late final List<String> _steps = widget.chooseFrame
-      ? const ['Frame', 'Road', 'Violations', 'Rules & zones', 'Settings', 'Apply']
-      : const ['Violations', 'Rules & zones', 'Settings', 'Apply'];      // the monitor runs: only the violations are edited, the road stays
+      ? (widget.continueSaved
+          ? const ['Frame', 'Violations', 'Rules & zones', 'Settings', 'Apply']                 // continue: only the violations are edited
+          : const ['Frame', 'Road', 'Violations', 'Rules & zones', 'Settings', 'Apply'])
+      : (widget.startOver
+          ? const ['Road', 'Violations', 'Rules & zones', 'Settings', 'Apply']                  // start over on the running picture
+          : const ['Violations', 'Rules & zones', 'Settings', 'Apply']);                         // the monitor runs: only the violations are edited, the road stays
+
+  /// The screen EDITS what the monitor watches now (it is loaded) instead of starting empty.
+  bool get _editing => widget.continueSaved || (!widget.chooseFrame && !widget.startOver);
 
   late final ForensicApi _api = widget.api ?? ForensicApi();
   final LiveSetupDraft _draft = LiveSetupDraft();
@@ -81,7 +115,7 @@ class _LiveSetupScreenState extends State<LiveSetupScreen> {
   String _quality = 'fast';       // the picture quality of the live run: 'fast' (speed first) or 'sharp' (a serious plate check, slower)
   bool _saveRun = false;          // "Save this run": every picture and its boxes go to a folder, to replay later like a forensic run
   String _saveDir = '';
-  late bool _clearTickets = widget.chooseFrame;   // a fresh start clears the tickets of earlier monitoring; changing the rules of a running feed keeps them
+  late bool _clearTickets = widget.chooseFrame && !widget.continueSaved;   // a fresh start clears the tickets of earlier monitoring; changing the rules of a running feed keeps them
   String? _error;
 
   Map<String, dynamic> _saved = const {};   // what the Live Monitor uses now
@@ -92,9 +126,26 @@ class _LiveSetupScreenState extends State<LiveSetupScreen> {
 
   String get _stepName => _steps[_step];
 
+  /// Leaves the setup: pops the page, or tells the Live Monitor when the setup sits inside it.
+  void _close(Object? result) {
+    final done = widget.onDone;
+    if (done != null) {
+      done(result);
+    } else {
+      Navigator.of(context).pop(result);
+    }
+  }
+
+  void _onReframe() {
+    final shot = widget.reframe?.value;
+    if (shot != null && shot['ok'] == true && mounted && !_loading) setState(() => _attachFrame(shot));
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.reframe?.addListener(_onReframe);
+    _draft.signFinder = widget.cameraApi.findSigns;
     _savedLoad = _loadSaved();
     _loadModels();
     _loadRecord();
@@ -141,6 +192,7 @@ class _LiveSetupScreenState extends State<LiveSetupScreen> {
 
   @override
   void dispose() {
+    widget.reframe?.removeListener(_onReframe);
     _draft.dispose();
     super.dispose();
   }
@@ -153,7 +205,7 @@ class _LiveSetupScreenState extends State<LiveSetupScreen> {
   /// A new setup (Start was pressed) starts EMPTY: nothing of the last one comes back (a road to use again is kept under "Saved roads").
   /// While the monitor runs ([chooseFrame] is false) the screen EDITS the violations it watches now: they and the road markings are loaded.
   Future<void> _loadSaved() async {
-    if (!widget.chooseFrame) {
+    if (_editing) {
       try {
         _saved = await widget.cameraApi.liveSetup();
       } catch (_) {}
@@ -306,12 +358,12 @@ class _LiveSetupScreenState extends State<LiveSetupScreen> {
     final config = _draft.buildConfig(activePlateModel: _models.active('plate'));
     config['quality_mode'] = _quality;
     if (widget.deferApply) {
-      Navigator.of(context).pop(LiveSetupPending(config, _draft.selection.length, clearTickets: _clearTickets));
+      _close(LiveSetupPending(config, _draft.selection.length, clearTickets: _clearTickets));
       return;
     }
     try {
       await _api.useForLive(config);
-      if (mounted) Navigator.of(context).pop(_draft.selection.length);
+      if (mounted) _close(_draft.selection.length);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -328,12 +380,27 @@ class _LiveSetupScreenState extends State<LiveSetupScreen> {
     return Scaffold(
       backgroundColor: Fx.page(context),
       appBar: AppBar(
-        title: Text(widget.chooseFrame ? 'Set up violations' : 'Edit violations'),
+        title: Text(_editing ? 'Edit violations' : 'Set up violations'),
+        automaticallyImplyLeading: false,
+        backgroundColor: widget.onDone != null ? Fx.page(context) : null,
+        elevation: 0,
         leading: IconButton(
           tooltip: 'Close without changes',
           icon: const Icon(Icons.close),
-          onPressed: _applying ? null : () => Navigator.of(context).pop(),
+          onPressed: _applying ? null : () => _close(null),
         ),
+        actions: [
+          if (_editing && !widget.chooseFrame)          // the monitor runs: begin again with nothing instead of editing what it watches
+            Padding(
+              padding: const EdgeInsets.only(right: Fx.s12),
+              child: TextButton.icon(
+                key: const ValueKey('setup-start-over-inside'),
+                onPressed: _applying ? null : () => _close(const LiveSetupRestart()),
+                icon: const Icon(Icons.restart_alt, size: 18),
+                label: const Text('Start over'),
+              ),
+            ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -575,6 +642,8 @@ class _LiveSetupScreenState extends State<LiveSetupScreen> {
                 ),
               ]),
             ),
+            const SizedBox(height: Fx.s12),
+            SnapshotLocationCard(api: widget.cameraApi, enabled: !_applying),
             if (flow) ...[
               const SizedBox(height: Fx.s12),
               const FxBanner(

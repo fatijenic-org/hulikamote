@@ -378,3 +378,132 @@ class LabellerStatus {
     );
   }
 }
+
+// ── "Harvest a video" ──
+
+/// What one model is short of: its classes with the number of boxes the dataset has, and the rarest class.
+class VideoNeed {
+  const VideoNeed({required this.model, required this.title, required this.does, required this.classes, required this.goal, this.weakest, this.short = 0});
+
+  final String model;
+  final String title;
+  final String does;
+  final List<({String name, int count})> classes;
+  final int goal;
+  final String? weakest;
+
+  /// How many pictures the rarest class still lacks to reach [goal] (0 = enough).
+  final int short;
+
+  String get weakestLabel => (weakest ?? '').replaceAll('_', ' ');
+
+  /// One short line: "Needs 480 more rider without helmet pictures".
+  String get need => weakest == null ? '' : (short > 0 ? 'Needs $short more $weakestLabel pictures' : 'Has enough pictures');
+
+  factory VideoNeed.fromJson(Map<String, dynamic> j) => VideoNeed(
+        model: '${j['model']}',
+        title: '${j['title'] ?? j['model']}',
+        does: '${j['does'] ?? ''}',
+        classes: [
+          for (final c in (j['classes'] as List? ?? const [])) (name: '${(c as Map)['name']}', count: (c['count'] as num?)?.toInt() ?? 0),
+        ],
+        goal: (j['goal'] as num?)?.toInt() ?? 500,
+        weakest: j['weakest'] as String?,
+        short: (j['short'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class VideoNeeds {
+  const VideoNeeds({this.models = const [], this.defaultDest = '', this.ready = false});
+
+  /// False while the helper is still counting the datasets: the models are listed, without numbers.
+  final bool ready;
+
+  /// Shortest model first.
+  final List<VideoNeed> models;
+
+  /// Where finished pictures go unless the person picks another folder.
+  final String defaultDest;
+
+  factory VideoNeeds.fromJson(Map<String, dynamic> j) => VideoNeeds(
+        models: [for (final m in (j['models'] as List? ?? const [])) VideoNeed.fromJson(Map<String, dynamic>.from(m as Map))],
+        defaultDest: '${j['default_dest'] ?? ''}',
+        ready: j['ready'] == true,
+      );
+}
+
+/// One video of the list that is being read: [state] is waiting | reading | done | stopped | failed.
+class VideoFileStatus {
+  const VideoFileStatus({required this.name, this.state = 'waiting', this.percent = 0, this.pictures = 0, this.error});
+
+  final String name;
+  final String state;
+  final int percent;
+  final int pictures;
+  final String? error;
+
+  factory VideoFileStatus.fromJson(Map<String, dynamic> j) => VideoFileStatus(
+        name: '${j['name'] ?? ''}',
+        state: '${j['state'] ?? 'waiting'}',
+        percent: (j['percent'] as num?)?.toInt() ?? 0,
+        pictures: (j['pictures'] as num?)?.toInt() ?? 0,
+        error: j['error'] as String?,
+      );
+}
+
+/// How the background reading of the videos stands. [state]: idle | running | done | stopped | failed.
+class VideoStatus {
+  const VideoStatus({this.state = 'idle', this.models = const [], this.videos = const [], this.pictures = 0, this.batches = 0, this.percent = 0, this.error});
+
+  final String state;
+  final List<String> models;
+
+  /// Every video of the run, in the order they are read.
+  final List<VideoFileStatus> videos;
+
+  /// Pictures made so far / batches made so far (all videos).
+  final int pictures;
+  final int batches;
+  final int percent;
+  final String? error;
+
+  bool get running => state == 'running';
+
+  factory VideoStatus.fromJson(Map<String, dynamic> j) => VideoStatus(
+        state: '${j['state'] ?? 'idle'}',
+        models: [for (final m in (j['models'] as List? ?? const [])) '$m'],
+        videos: [for (final v in (j['videos'] as List? ?? const [])) VideoFileStatus.fromJson(Map<String, dynamic>.from(v as Map))],
+        pictures: (j['pictures'] as num?)?.toInt() ?? 0,
+        batches: (j['batches'] as num?)?.toInt() ?? 0,
+        percent: (j['percent'] as num?)?.toInt() ?? 0,
+        error: j['error'] as String?,
+      );
+}
+
+/// About 30 pictures cut from one video for one model: the unit a person labels at a time ([task] is what the labelling screen opens).
+class VideoBatch {
+  const VideoBatch({required this.task, required this.video, required this.number, required this.total, required this.waiting, required this.finished, this.unsure = 0});
+
+  final String task;
+  final String video;
+  final int number;
+  final int total;
+
+  /// Still to label / labelled but not sent yet / marked "not sure" (never sent).
+  final int waiting;
+  final int finished;
+  final int unsure;
+
+  int get done => finished + unsure;
+  bool get complete => waiting == 0;
+
+  factory VideoBatch.fromJson(Map<String, dynamic> j) => VideoBatch(
+        task: '${j['task']}',
+        video: '${j['video'] ?? ''}',
+        number: (j['number'] as num?)?.toInt() ?? 0,
+        total: (j['total'] as num?)?.toInt() ?? 0,
+        waiting: (j['waiting'] as num?)?.toInt() ?? 0,
+        finished: (j['finished'] as num?)?.toInt() ?? 0,
+        unsure: (j['unsure'] as num?)?.toInt() ?? 0,
+      );
+}

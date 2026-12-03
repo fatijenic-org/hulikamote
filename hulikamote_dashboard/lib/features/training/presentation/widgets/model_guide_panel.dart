@@ -56,6 +56,20 @@ const Map<String, _Guide> _guides = {
     goodResult: ['mAP50 above about 0.7.', 'On a real video it rarely mixes up helmets and caps.'],
     problems: ['It calls everything "helmet": your data has far more helmet photos than bare-head photos. Balance the two.', 'Zero images shown: nothing has been uploaded yet.'],
   ),
+  'sign_detector': _Guide(
+    usedIn: 'In the Live setup, the button "Find the signs on the picture" (Restricted lane, Truck ban, Tricycle ban) runs this model once on the setup picture. Each sign it finds is proposed with its box and the road it most likely applies to.',
+    what: 'Finds road signs: bus / PUV / motorcycle / bike lane boards, no motorcycles, no trucks, no tricycles.',
+    why: 'It saves placing every sign by hand. You still confirm each one.',
+    steps: [
+      _Step('Start from the made set', 'datasets/sign_detector holds 3000 pictures made by painting our own signs on real road pictures (training_lab/scripts/make_sign_dataset.py). It is only a first set.'),
+      _Step('Add real photos', 'Photos of real boards from your cameras (bus lane, PUV lane, motorcycle lane): label them and add them with "Replace dataset with a ZIP...". Without them the model finds only signs drawn like ours.'),
+      _Step('Train', 'Quick first to test, then Balanced.'),
+      _Step('Read the result', 'Models page: check the score. Then use it: open the Live setup, pick Restricted lane and press Find the signs on the picture.'),
+      _deployStep,
+    ],
+    goodResult: ['mAP50 above about 0.7 on real photos (the made set alone scores high and means little).'],
+    problems: ['It finds nothing on a real street: it was trained on drawn signs only. Add real photos.', 'Small far signs are missed: signs under about 20 pixels are hard on CCTV.'],
+  ),
   'cabin_specialist': _Guide(
     usedIn: 'When the main detector finds a car, this model looks through the windshield crop for seatbelt, phone, window type and side mirrors. Those results decide the Seatbelt, Distracted Driving and Missing Side Mirror violations.',
     what: 'Looks inside car windshields for seatbelts, phones and clear or tinted windows.',

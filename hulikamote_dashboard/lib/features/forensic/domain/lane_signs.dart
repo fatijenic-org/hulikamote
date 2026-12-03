@@ -31,13 +31,17 @@ class LaneSigns {
     const LaneSign('puv_only', 'PUV', 'ONLY', ['bus', 'jeepney']),
     const LaneSign('motorcycle_only', 'MOTORCYCLE', 'LANE', ['motorcycle']),
     const LaneSign('bicycle_only', 'BIKE', 'LANE', ['bicycle']),
-    LaneSign('no_trucks', 'NO', 'TRUCKS', _allBut('truck')),
-    LaneSign('no_tricycles', 'NO', 'TRICYCLES', _allBut('tricycle')),
     LaneSign('no_motorcycles', 'NO', 'MOTORCYCLES', _allBut('motorcycle')),
   ];
 
+  /// Signs that are no longer offered here (their rules are Truck ban and Tricycle ban), kept so an old saved setup still draws them.
+  static final List<LaneSign> _retired = [
+    LaneSign('no_trucks', 'NO', 'TRUCKS', _allBut('truck')),
+    LaneSign('no_tricycles', 'NO', 'TRICYCLES', _allBut('tricycle')),
+  ];
+
   static LaneSign? of(String key) {
-    for (final s in all) {
+    for (final s in [...all, ..._retired]) {
       if (s.key == key) return s;
     }
     return null;

@@ -102,36 +102,36 @@ void main() {
 
   group('signs', () {
     testWidgets('the signs on offer are the backend list, each saying who may use the road', (tester) async {
-      expect([for (final s in LaneSigns.all) s.key], ['bus_only', 'puv_only', 'motorcycle_only', 'bicycle_only', 'no_trucks', 'no_tricycles', 'no_motorcycles']);
+      expect([for (final s in LaneSigns.all) s.key], ['bus_only', 'puv_only', 'motorcycle_only', 'bicycle_only', 'no_motorcycles']);
       expect(LaneSigns.of('bus_only')!.allowed, ['bus']);
-      expect(LaneSigns.of('no_trucks')!.allowed, isNot(contains('truck')));
-      expect(LaneSigns.of('no_trucks')!.allowed, contains('car'));
+      expect(LaneSigns.of('no_motorcycles')!.allowed, isNot(contains('motorcycle')));
+      expect(LaneSigns.of('no_motorcycles')!.allowed, contains('car'));
       expect(LaneSigns.of('nope'), isNull);
     });
 
     testWidgets('a picked sign is placed where the picture is clicked, in reference pixels', (tester) async {
       final d = _draft();
       await _pump(tester, d);
-      await _tapKey(tester, 'sign-type-no_trucks');
+      await _tapKey(tester, 'sign-type-no_motorcycles');
       expect(_text(tester, 'sign-allowed'), contains('car'));
-      expect(_text(tester, 'sign-allowed'), isNot(contains('truck')));
+      expect(_text(tester, 'sign-allowed'), isNot(contains('motorcycle')));
       await _tapKey(tester, 'sign-place');
       expect(find.byKey(const ValueKey('sign-help')), findsOneWidget);
       await _click(tester, 0.3, 0.6);
 
       final signs = d.signs(_rule);
       expect(signs, hasLength(1));
-      expect(signs.single['type'], 'no_trucks');
+      expect(signs.single['type'], 'no_motorcycles');
       expect(signs.single['x'], closeTo(0.3 * 1920, 8));
       expect(signs.single['y'], closeTo(0.6 * 1080, 8));
       await tester.ensureVisible(find.byKey(const ValueKey('sign-row-0')));
-      expect(find.textContaining('NO TRUCKS'), findsWidgets);
+      expect(find.textContaining('NO MOTORCYCLES'), findsWidgets);
       expect(find.textContaining('covers the road around it'), findsOneWidget);
       expect(_text(tester, 'lane-summary'), contains('the sign says who may use it'));
       expect(d.zonesReady(_rule), isTrue);
 
       final sent = d.buildConfig()['per_violation_configs'] as Map;
-      expect(((sent[_rule] as Map)['signs'] as List).single['type'], 'no_trucks');
+      expect(((sent[_rule] as Map)['signs'] as List).single['type'], 'no_motorcycles');
     });
 
     testWidgets('with several signs and no zone each vehicle follows the nearest one', (tester) async {

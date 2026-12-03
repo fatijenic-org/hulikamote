@@ -977,13 +977,14 @@ class _ShapesPainter extends CustomPainter {
           canvas.drawPath(path, Paint()..color = colour.withValues(alpha: isSelected ? 0.34 : 0.2));
           canvas.drawPath(path, Paint()..color = colour..style = PaintingStyle.stroke..strokeWidth = (isSelected ? 3.5 : 2) * k);
         }
-        final flow = flowLabel(area.flow);
+        // Incoming / outgoing is shown by the colour and the arrow only (no text). The other labels sit on their shape: they move
+        // with its points and go when the shape is deleted.
         final name = switch (area.kind) {
-          'road' => ['Road', if (markings && area.roadClass != null) RoadArea.roadClasses[area.roadClass] ?? area.roadClass!, ?flow].join(' · '),
-          'lane' => ['Lane', if (area.laneType != null) RoadArea.laneTypes[area.laneType] ?? area.laneType!, ?flow].join(' · '),
+          'road' => (markings && area.roadClass != null) ? RoadArea.roadClasses[area.roadClass] ?? area.roadClass! : (area.flow == null ? 'Road' : ''),
+          'lane' => ['Lane', if (area.laneType != null) RoadArea.laneTypes[area.laneType] ?? area.laneType!].join(' · '),
           _ => RoadArea.labelOf(area.kind),
         };
-        _text(canvas, name, colour, _topLeft(pts) + Offset(4, 4) * k);
+        if (name.isNotEmpty) _text(canvas, name, colour, _topLeft(pts) + Offset(4, 4) * k);
         if (area.hasDirection && area.flow != null && area.arrow.length >= 2) {
           paintRoadPath(canvas, [for (final p in area.arrow) p * scale], colour, width: (isSelected ? 6 : 4) * k, head: 22 * k);
           if (isSelected) _handles(canvas, [for (final p in area.arrow) p * scale], colour, closed: false, chosenAt: apoint, square: true);

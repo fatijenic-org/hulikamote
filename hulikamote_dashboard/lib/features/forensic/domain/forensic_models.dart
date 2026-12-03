@@ -224,6 +224,15 @@ class TicketTime {
   /// "7:42 AM", or "time not confirmed" when it is not known.
   String get short => at == null ? 'time not confirmed' : BanHours.clock(at!);
 
+  /// "2026-11-19  7:42:05 AM": the date and the time with seconds, for a list of tickets of one run. "time not confirmed" when not known.
+  String get stamp {
+    final t = at;
+    if (t == null) return 'time not confirmed';
+    String two(int n) => n.toString().padLeft(2, '0');
+    final h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    return '${t.year}-${two(t.month)}-${two(t.day)}  $h12:${two(t.minute)}:${two(t.second)} ${t.hour < 12 ? 'AM' : 'PM'}';
+  }
+
   /// "7:42 AM (read from the clock in the picture)", or "Time not confirmed".
   String get long => at == null ? 'Time not confirmed' : '${BanHours.clock(at!)}${label.isEmpty ? '' : ' ($label)'}';
 }

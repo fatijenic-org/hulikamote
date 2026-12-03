@@ -30,6 +30,7 @@ class _LiveRulesBarState extends State<LiveRulesBar> {
   bool _stabOn = true;
   double _holdS = 0.8;
   double _keepConf = 0.25;
+  String _style = 'balanced';
   int _ghosts = 0;
   final Set<String> _busy = {};
   String? _message;
@@ -58,23 +59,26 @@ class _LiveRulesBarState extends State<LiveRulesBar> {
       _stabOn = stab['on'] != false;
       _holdS = (stab['hold_s'] as num?)?.toDouble() ?? _holdS;
       _keepConf = (stab['keep_conf'] as num?)?.toDouble() ?? _keepConf;
+      _style = (stab['style'] as String?) ?? _style;
       _ghosts = (stab['ghost_boxes'] as num?)?.toInt() ?? 0;
     }
   }
 
-  Future<void> _setStab({bool? on, double? holdS, double? keepConf}) async {
+  Future<void> _setStab({bool? on, double? holdS, double? keepConf, String? style}) async {
     setState(() {
+      if (style != null) _style = style;
       if (on != null) _stabOn = on;
       if (holdS != null) _holdS = holdS;
       if (keepConf != null) _keepConf = keepConf;
     });
     try {
-      final s = await widget.api.setStabilizer(on: on, holdS: holdS, keepConf: keepConf);
+      final s = await widget.api.setStabilizer(on: on, holdS: holdS, keepConf: keepConf, style: style);
       if (mounted) {
         setState(() {
           _stabOn = s['on'] != false;
           _holdS = (s['hold_s'] as num?)?.toDouble() ?? _holdS;
           _keepConf = (s['keep_conf'] as num?)?.toDouble() ?? _keepConf;
+          _style = (s['style'] as String?) ?? _style;
           _ghosts = (s['ghost_boxes'] as num?)?.toInt() ?? 0;
         });
       }
@@ -164,14 +168,32 @@ class _LiveRulesBarState extends State<LiveRulesBar> {
               ),
             if (_stabOn) Text('$_ghosts boxes kept so far', style: Fx.caption(context)),
             Tooltip(
+              message: 'How hard the system tries to keep every car.\n'
+                  'Clean: fewer false boxes and tickets, weak cars are missed.\n'
+                  'Balanced: the middle choice.\n'
+                  'Catch more: cars drop less and blink less, but more false boxes, and a ticket may now and then show another car.',
+              child: SegmentedButton<String>(
+                key: const ValueKey('detection-style'),
+                showSelectedIcon: false,
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                segments: const [
+                  ButtonSegment(value: 'clean', label: Text('Clean')),
+                  ButtonSegment(value: 'balanced', label: Text('Balanced')),
+                  ButtonSegment(value: 'catch_more', label: Text('Catch more')),
+                ],
+                selected: {_style},
+                onSelectionChanged: (s) => _setStab(style: s.first),
+              ),
+            ),
+            Tooltip(
               message: 'A vehicle that is tracked keeps its box while the detector still gives it this score or more (a new vehicle still needs the normal cutoff). '
                   'Lower = the box sticks harder, but a weak guess may stay. Off = every box needs the normal cutoff on every picture.',
               child: DropdownButton<double>(
                 key: const ValueKey('keep-conf'),
                 isDense: true,
-                value: const [0.0, 0.35, 0.25, 0.18, 0.12].contains(_keepConf) ? _keepConf : 0.25,
+                value: const [0.0, 0.35, 0.25, 0.20, 0.12].contains(_keepConf) ? _keepConf : 0.25,
                 items: [
-                  for (final v in const [0.0, 0.35, 0.25, 0.18, 0.12])
+                  for (final v in const [0.0, 0.35, 0.25, 0.20, 0.12])
                     DropdownMenuItem(value: v, child: Text(v == 0 ? 'keep score: off' : 'keep score ${v.toStringAsFixed(2)}')),
                 ],
                 onChanged: (v) => v == null ? null : _setStab(keepConf: v),

@@ -35,6 +35,7 @@ IconData jobIcon(String job) => switch (job) {
       'plate' => Icons.pin_outlined,
       'helmet' => Icons.sports_motorsports_outlined,
       'cabin' => Icons.airline_seat_recline_normal_outlined,
+      'signs' => Icons.signpost_outlined,
       'reader' => Icons.text_fields,
       'matcher' => Icons.compare_arrows,
       _ => Icons.auto_fix_high,
@@ -46,6 +47,7 @@ String uploadCategory(String job) => switch (job) {
       'plate' => 'Plate Models',
       'helmet' => 'Helmet Detectors',
       'cabin' => 'Cabin Models',
+      'signs' => 'Sign Detectors',
       'enhancer' => 'GAN Enhancers',
       _ => 'Uncategorized',
     };

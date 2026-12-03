@@ -33,8 +33,14 @@ import 'live_setup_screen.dart';
 /// Picks the video file to upload. Replaceable in tests.
 typedef LiveVideoPicker = Future<({String path, String name})?> Function();
 
+/// Plain videos and CCTV recorder exports (Dahua .dav, raw .264 / .265, .ts ...). The backend converts what it cannot read well.
+const liveVideoExtensions = [
+  'mp4', 'avi', 'mov', 'mkv', 'webm', 'm4v', 'dav', '264', 'h264', '265', 'h265', 'hevc', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'vob', '3gp', 'flv', 'wmv', 'asf', 'dvr', 'mod',
+];
+
 Future<({String path, String name})?> pickLiveVideoFile() async {
-  final file = await FilePicker.pickFile(type: FileType.video);
+  final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: liveVideoExtensions);
   if (file == null || file.path == null) return null;
   return (path: file.path!, name: file.name);
 }
@@ -66,13 +72,23 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
   String _sourceName = 'Intersection_01';
   bool _preparingSetup = false;  // "Set up violations": the camera is being started / a picture is being taken
   bool _gate = false;            // Start was pressed: nothing plays yet, the violations are set up first (or skipped)
+  // "Set up violations" while the video PLAYS: the setup fills the stage and the video keeps playing in a rail beside it.
+  bool _setupOpen = false;
+  bool _setupStartOver = false;  // the in-place setup begins with nothing (no setup yet, or "Start over" was pressed inside it)
+  Map<String, dynamic>? _setupShot;   // the frame the setup draws on
+  int _setupRun = 0;             // a new in-place setup gets a fresh state
+  bool _framing = false;         // "Use this frame": a new picture of the running video is being taken
+  final ValueNotifier<Map<String, dynamic>?> _reframe = ValueNotifier(null);
+  final GlobalKey _feedKey = GlobalKey();   // the one live picture: it moves between the stage and the rail without reconnecting
   List<OverlayLayer> _overlayLayers = const [];   // the overlay objects of the set-up violations (rows of the Layers checklist)
   Set<String> _hiddenOverlays = {};
   int? _violationsOn;            // how many violations the live monitor watches now (null until asked)
+  List<String> _violationKeys = const [];   // which ones (shown as chips when the count is hovered)
 
   // "Video file…": where the upload is, shown as a card above the picture (null = no upload to show)
   UploadStatus? _upload;
   Completer<void>? _cancelUpload;   // complete it to stop an upload that is still going out
+  String? _convertJob;              // the backend is converting this video (job id) before it can be the source
   Timer? _uploadTicker;             // counts the seconds while the backend gets the video ready
   Timer? _uploadFade;               // clears the "ready" card after a while
   String? _uploadPath;              // the file of the last upload, for Try again
@@ -83,6 +99,8 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
   static const _roadZonesKey = 'live_show_road_zones';
   bool _showFlowArrows = true;
   bool _showRoadArrows = true;
+  bool _sharpDisplay = true;      // the HD picture switch over the live picture (the screen picture is cut from the original video picture)
+  static const _sharpKey = 'live_sharp_display';
   bool _showRoadZones = true;
   bool _flowBusy = false;        // a flow action (reverse / learn again) is on its way
 
@@ -128,11 +146,21 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
     // so it doesn't run in the background and spam the database.
     _loadSource();
     _loadBoxDelay();
-    _setupEmptied = _emptySetup();
+    _setupEmptied = _loadSetup();                          // the setup of the last visit stays: Set up violations asks "Continue" or "Start over"
     _loadFlowChoice();
+    _autoPlay();
   }
 
-  /// The Live Monitor starts empty each time it is opened: the setup of the last visit is cleared, then the (empty) count is read.
+  /// Opening the Live Monitor plays the source at once, with whatever is set up (nothing set up: the plain video plays and "Set up
+  /// violations" can be done while it plays). The models load while the source is checked.
+  Future<void> _autoPlay() async {
+    unawaited(_cameraApi.prepareFeed().catchError((_) {}));
+    await _setupEmptied;
+    if (!mounted || _isPlaying) return;
+    if (await _loadSource() && mounted && !_isPlaying) await _connect(checked: true);
+  }
+
+  /// The count of violations the monitor watches is read when the screen opens (the setup itself is only cleared by "Start over").
   late final Future<void> _setupEmptied;
 
   /// Clears the setup of the last visit on the backend, then reads the (empty) count. False when the backend could not do it.
@@ -150,14 +178,26 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
   Future<void> _loadFlowChoice() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getBool(_flowKey), roads = prefs.getBool(_roadArrowsKey), zones = prefs.getBool(_roadZonesKey);
+      final saved = prefs.getBool(_flowKey), roads = prefs.getBool(_roadArrowsKey), zones = prefs.getBool(_roadZonesKey), sharp = prefs.getBool(_sharpKey);
       if (mounted) {
         setState(() {
+          if (sharp != null) _sharpDisplay = sharp;
           if (saved != null) _showFlowArrows = saved;
           if (roads != null) _showRoadArrows = roads;
           if (zones != null) _showRoadZones = zones;
         });
       }
+    } catch (_) {}
+  }
+
+  /// The HD picture switch: told to the backend at once (the next picture), kept for the next visit.
+  Future<void> _setSharpDisplay(bool on) async {
+    setState(() => _sharpDisplay = on);
+    try {
+      await _cameraApi.setDisplaySharp(on);
+    } catch (_) {}
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_sharpKey, on);
     } catch (_) {}
   }
 
@@ -218,6 +258,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
       if (mounted) {
         setState(() {
           _violationsOn = (setup['active_violations'] as List?)?.length ?? 0;
+          _violationKeys = [for (final v in (setup['active_violations'] as List? ?? const [])) '$v'];
           _overlayLayers = OverlayLayer.of(setup);
         });
       }
@@ -247,9 +288,23 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
     setState(() => _preparingSetup = true);
     unawaited(_cameraApi.prepareFeed());                   // (again: it is quick when the models are loaded already) the setup takes a while
     try {
-      await _setupEmptied;                                 // the clearing of the last visit is done before a setup is read
+      await _setupEmptied;
       if (!mounted) return;
-      final Object? result;
+      // While the monitor RUNS, the button edits the violations it watches now (no question; "Start over" is inside that screen).
+      // Not running and a setup exists: "Continue" edits its violations, "Start over" begins with nothing.
+      var edit = _playing;
+      Map<String, dynamic> saved = const {};
+      try {
+        saved = await _cameraApi.liveSetup();
+      } catch (_) {}
+      final before = (saved['active_violations'] as List?)?.length ?? 0;
+      if (before > 0 && !_playing) {
+        if (!mounted) return;
+        final choice = await _askContinueOrStartOver(before);
+        if (choice == null || !mounted) return;
+        edit = choice;
+      }
+      Object? result;
       if (_playing) {
         Map<String, dynamic> shot = {'ok': false};
         for (var i = 0; i < 20 && mounted; i++) {   // the first picture of a camera can take a few seconds
@@ -261,18 +316,25 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
         if (shot['ok'] != true) {
           return;
         }
-        result = await Navigator.of(context).push<Object>(
-          MaterialPageRoute(builder: (_) => LiveSetupScreen(cameraApi: _cameraApi, shot: shot, deferApply: true)),
-        );
+        // The setup opens IN PLACE: the video keeps playing beside it (nothing saved yet: the whole setup, Road included, is made).
+        setState(() {
+          _setupShot = shot;
+          _setupStartOver = before == 0;
+          _setupRun++;
+          _setupOpen = true;
+          _reframe.value = null;
+        });
+        return;
       } else {
         if (!await _loadSource() || !mounted) {            // the backend, or the video relay, is not ready
           return;
         }
-        if (!await _emptySetup() && mounted) {            // nothing runs: the last setup, road and learned flow are cleared for a clean start
+        if (!edit && !await _emptySetup() && mounted) {   // start over (nothing runs): the last setup, road and learned flow are cleared
           return;
         }
+        if (!mounted) return;
         result = await Navigator.of(context).push<Object>(
-          MaterialPageRoute(builder: (_) => LiveSetupScreen(cameraApi: _cameraApi, chooseFrame: true, deferApply: true)),
+          MaterialPageRoute(builder: (_) => LiveSetupScreen(cameraApi: _cameraApi, chooseFrame: true, continueSaved: edit, deferApply: true)),
         );
       }
       if (!mounted) return;
@@ -288,6 +350,54 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
       if (mounted) setState(() => _preparingSetup = false);
     }
   }
+
+  /// The in-place setup closed: apply what it hands back, or open it again empty for "Start over".
+  void _onSetupDone(Object? result) {
+    if (result is LiveSetupRestart) {
+      setState(() {
+        _setupStartOver = true;
+        _setupRun++;
+      });
+      return;
+    }
+    setState(() => _setupOpen = false);
+    if (result is LiveSetupPending) {
+      unawaited(_applyPending(result));
+    } else if (result is int) {
+      _loadSetup();
+    }
+  }
+
+  /// "Use this frame": the setup draws on the picture the video shows NOW (pause the video first to pick the exact moment).
+  Future<void> _useCurrentFrame() async {
+    if (_framing) return;
+    setState(() => _framing = true);
+    try {
+      final shot = await _cameraApi.captureReference();
+      if (shot['ok'] == true && mounted) {
+        _setupShot = shot;
+        _reframe.value = {...shot, 'at': DateTime.now().millisecondsSinceEpoch};   // a new map every time, so it is always told
+      }
+    } catch (_) {
+      // the setup keeps the picture it has
+    } finally {
+      if (mounted) setState(() => _framing = false);
+    }
+  }
+
+  /// The monitor has a setup already: true = Continue (edit its violations), false = Start over, null = closed without a choice.
+  Future<bool?> _askContinueOrStartOver(int count) => showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Live setup'),
+      content: Text('The monitor has $count violation${count == 1 ? '' : 's'} set up. Continue from where it is (edit the violations), or start over with nothing?'),
+      actions: [
+        TextButton(key: const ValueKey('setup-cancel'), onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        OutlinedButton(key: const ValueKey('setup-start-over'), onPressed: () => Navigator.pop(c, false), child: const Text('Start over')),
+        FilledButton(key: const ValueKey('setup-continue'), onPressed: () => Navigator.pop(c, true), child: const Text('Continue')),
+      ],
+    ),
+  );
 
   /// Apply (last step of the setup): the wizard has closed already. The rules go to the backend (it builds the pipeline and loads the
   /// models: seconds) while the "Processing" view shows over the picture the setup was made on. Then the feed starts (a running feed restarts
@@ -522,6 +632,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
 
   /// Opens the feed. Also what reconnecting after a source change does.
   Future<void> _connect({double? startAt, bool checked = false}) async {
+    unawaited(_cameraApi.setDisplaySharp(_sharpDisplay).catchError((_) => _sharpDisplay));     // the backend may have been restarted: tell it the choice again
     if (!checked && !await _loadSource()) {
       if (_isPlaying) _stopMonitoring();       // a reconnect found the backend gone
       return;
@@ -681,7 +792,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
     _uploadPath = path;
     try {
       final answer = await useLocalVideo(path, client: _client);
-      if (mounted) _fileReady(name, answer);
+      if (mounted) await _readyOrConvert(name, answer);
     } on FileNotOnBackend {
       await _sendVideo(path, name);
     } catch (e) {
@@ -745,7 +856,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
         },
       );
       _uploadTicker?.cancel();
-      if (mounted) _fileReady(name, answer);
+      if (mounted) await _readyOrConvert(name, answer);
     } on UploadCancelled {
       _uploadTicker?.cancel();
       if (!mounted) return;
@@ -755,6 +866,41 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
       if (mounted) setState(() => _upload = UploadStatus(name: name, stage: UploadStage.failed, error: _uploadReason(e)));
     } finally {
       _cancelUpload = null;
+    }
+  }
+
+  /// The backend either took the video, or answered {converting: true, job} because it must convert it first (a CCTV recorder export,
+  /// a phone video ...). Then the card shows the conversion, and the plain copy becomes the source when it is done.
+  Future<void> _readyOrConvert(String name, Map<String, dynamic> answer) async {
+    final job = answer['job'];
+    if (answer['converting'] != true || job is! Map) {
+      _fileReady(name, answer);
+      return;
+    }
+    final id = '${job['id']}';
+    _convertJob = id;
+    var state = Map<String, dynamic>.from(job);
+    while (mounted && _convertJob == id) {
+      final progress = (state['progress'] as num?)?.toDouble();
+      switch (state['state']) {
+        case 'ready':
+          _convertJob = null;
+          final used = await useLocalVideo('${state['output']}', client: _client);
+          if (mounted) _fileReady(name, used);
+          return;
+        case 'failed':
+          _convertJob = null;
+          setState(() => _upload = UploadStatus(name: name, stage: UploadStage.failed, error: 'Could not convert the video: ${state['error']}'));
+          return;
+        case 'cancelled':
+          _convertJob = null;
+          setState(() => _upload = null);
+          return;
+      }
+      setState(() => _upload = UploadStatus(name: name, stage: UploadStage.converting, convertProgress: progress, reason: '${state['reason'] ?? ''}'));
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted || _convertJob != id) return;
+      state = await getVideoConversion(id, client: _client);
     }
   }
 
@@ -777,6 +923,12 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
   void _stopUpload() {
     final cancel = _cancelUpload;
     if (cancel != null && !cancel.isCompleted && _upload?.stage == UploadStage.sending) cancel.complete();
+    final job = _convertJob;
+    if (job != null && _upload?.stage == UploadStage.converting) {
+      _convertJob = null;
+      setState(() => _upload = null);
+      cancelVideoConversion(job, client: _client).catchError((_) => <String, dynamic>{});
+    }
   }
 
   void _retryUpload() {
@@ -803,6 +955,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
 
   @override
   void dispose() {
+    _reframe.dispose();
     _applyGuard?.cancel();
     _noPicture?.cancel();
     _watchdog?.cancel();
@@ -842,7 +995,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
       ],
       Expanded(
         child: Stack(fit: StackFit.expand, children: [
-          _playing ? _videoArea() : (_applyingSetup ? const SizedBox.shrink() : (_gate ? _gateStage() : _pausedStage())),
+          _setupOpen ? _setupStage() : (_playing ? _videoArea() : (_applyingSetup ? const SizedBox.shrink() : (_gate ? _gateStage() : _pausedStage()))),
           // Apply was pressed: the rules are on their way. Only "Processing" is shown, over the picture the setup was made on.
           if (_applyingSetup)
             Positioned.fill(
@@ -872,7 +1025,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
                   Expanded(child: stage),
                   // Offstage keeps the list (and what it already caught) alive while it is folded away
                   Offstage(
-                    offstage: !_showPanel,
+                    offstage: !_showPanel || _setupOpen,       // the setup's own rail takes this place
                     child: Padding(
                       padding: const EdgeInsets.only(left: Fx.s24),
                       child: SizedBox(width: (box.maxWidth - Fx.s24) * 0.3, child: detections),
@@ -882,7 +1035,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
               : Column(children: [
                   Expanded(child: stage),
                   Offstage(
-                    offstage: !_showPanel,
+                    offstage: !_showPanel || _setupOpen,
                     child: Padding(
                       padding: const EdgeInsets.only(top: Fx.s16),
                       child: SizedBox(height: box.maxHeight * 0.4, child: detections),
@@ -918,14 +1071,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
           Text(_sourceName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Fx.heading(context).copyWith(fontSize: 18)),
           const SizedBox(height: 4),
           Wrap(spacing: Fx.s12, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (_violationsOn != null)
-              StatusPill(
-                key: const ValueKey('violations-on-chip'),
-                label: _violationsOn == 0 ? 'No violations set up yet' : 'Watching $_violationsOn violation${_violationsOn == 1 ? '' : 's'}',
-                color: _violationsOn == 0 ? Fx.warning : Fx.success,
-                icon: _violationsOn == 0 ? Icons.rule : Icons.fact_check_outlined,
-                dense: true,
-              ),
+            if (_violationsOn != null) _violationsPill(),
             if (_camera != null && _playing) CameraStatusChip(status: _camera!),
           ]),
         ]),
@@ -1017,6 +1163,36 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
         ),
       ),
     ]);
+  }
+
+  /// "Watching N violations": hover it to see a chip for every violation that is on.
+  Widget _violationsPill() {
+    final pill = StatusPill(
+      key: const ValueKey('violations-on-chip'),
+      label: _violationsOn == 0 ? 'No violations set up yet' : 'Watching $_violationsOn violation${_violationsOn == 1 ? '' : 's'}',
+      color: _violationsOn == 0 ? Fx.warning : Fx.success,
+      icon: _violationsOn == 0 ? Icons.rule : Icons.fact_check_outlined,
+      dense: true,
+    );
+    if (_violationKeys.isEmpty) return pill;
+    return Tooltip(
+      key: const ValueKey('violations-on-tip'),
+      waitDuration: const Duration(milliseconds: 150),
+      padding: const EdgeInsets.all(Fx.s12),
+      decoration: BoxDecoration(
+        color: Fx.panel(context),
+        borderRadius: BorderRadius.circular(Fx.radiusSm),
+        border: Border.all(color: Fx.border(context)),
+        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12)],
+      ),
+      richMessage: WidgetSpan(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Wrap(spacing: 6, runSpacing: 6, children: [for (final k in _violationKeys) ViolationChip(k)]),
+        ),
+      ),
+      child: MouseRegion(cursor: SystemMouseCursors.help, child: pill),
+    );
   }
 
   /// A quiet box that holds buttons that belong together (one outline, thin dividers between them).
@@ -1185,14 +1361,143 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(detecting ? Fx.radiusSm : 0),
-                child: VideoFeedWidget(stream: _broadcastStream!, onBuffer: _onBuffer, boxDelayMs: _boxDelayMs, showFlow: _showFlowArrows, showRoadArrows: _showRoadArrows, showRoadZones: _showRoadZones),
+                child: VideoFeedWidget(key: _feedKey, stream: _broadcastStream!, onBuffer: _onBuffer, boxDelayMs: _boxDelayMs, showFlow: _showFlowArrows, showRoadArrows: _showRoadArrows, showRoadZones: _showRoadZones),
               ),
             ),
           ),
         ),
-        if (flowControls != null) Positioned(left: Fx.s12, bottom: Fx.s12, child: flowControls),
+        if (flowControls != null) Positioned(left: Fx.s12, bottom: Fx.s12, child: Row(mainAxisSize: MainAxisSize.min, children: [
+          flowControls,
+          const SizedBox(width: Fx.s8),
+          Material(
+            color: Colors.black.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(Fx.radiusSm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Fx.s8, vertical: Fx.s4),
+              child: FilterChip(
+                key: const ValueKey('live-hd-toggle'),
+                avatar: const Icon(Icons.hd_outlined, size: 18),
+                label: const Text('HD picture'),
+                tooltip: 'On: the picture on the screen is cut from the original video picture (sharper, more data, a little more CPU). '
+                    'Off: the small picture the models use. Boxes, tickets and the GPU work do not change.',
+                selected: _sharpDisplay,
+                onSelected: _setSharpDisplay,
+              ),
+            ),
+          ),
+        ])),
       ]);
     });
+  }
+
+  /// "Set up violations" while the video plays: the setup on the left, the live video in a rail on the right (it never stops).
+  Widget _setupStage() {
+    final setup = ClipRRect(
+      borderRadius: BorderRadius.circular(Fx.radius),
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border.all(color: Fx.border(context)), borderRadius: BorderRadius.circular(Fx.radius)),
+        child: LiveSetupScreen(
+          key: ValueKey('inplace-setup-$_setupRun'),
+          cameraApi: _cameraApi,
+          shot: _setupShot,
+          startOver: _setupStartOver,
+          deferApply: true,
+          onDone: _onSetupDone,
+          reframe: _reframe,
+        ),
+      ),
+    );
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth >= 900) {
+        return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: setup),
+          const SizedBox(width: Fx.s16),
+          SizedBox(width: (box.maxWidth * 0.28).clamp(300.0, 420.0), child: SingleChildScrollView(child: _setupRail())),
+        ]);
+      }
+      return Column(children: [
+        SizedBox(height: 300, child: SingleChildScrollView(child: _setupRail())),
+        const SizedBox(height: Fx.s12),
+        Expanded(child: setup),
+      ]);
+    });
+  }
+
+  /// The rail beside the setup: the running video, Pause / Play, "Use this frame", and the frame the setup draws on.
+  Widget _setupRail() {
+    final shot = _setupShot;
+    final version = (shot?['version'] as num?)?.toInt();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: _playing ? Fx.danger : Fx.muted(context), shape: BoxShape.circle)),
+        const SizedBox(width: Fx.s8),
+        Text(_playing ? 'LIVE' : 'STOPPED', style: Fx.caption(context).copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+        const SizedBox(width: Fx.s8),
+        Expanded(child: Text(_sourceName, style: Fx.caption(context), overflow: TextOverflow.ellipsis)),
+      ]),
+      const SizedBox(height: Fx.s8),
+      AspectRatio(
+        aspectRatio: 16 / 9,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Fx.radiusSm),
+          child: ColoredBox(
+            color: Colors.black,
+            child: _playing
+                ? VideoFeedWidget(key: _feedKey, stream: _broadcastStream!, onBuffer: _onBuffer, boxDelayMs: _boxDelayMs, showFlow: _showFlowArrows, showRoadArrows: _showRoadArrows, showRoadZones: _showRoadZones)
+                : Center(child: Text('The video stopped. Your setup is kept.', style: Fx.caption(context).copyWith(color: Colors.white70))),
+          ),
+        ),
+      ),
+      const SizedBox(height: Fx.s8),
+      ValueListenableBuilder<Map<String, dynamic>?>(
+        valueListenable: _bufferInfo,
+        builder: (context, info, _) {
+          final paused = info?['paused'] == true;
+          return Row(children: [
+            IconButton.filledTonal(
+              key: const ValueKey('rail-play'),
+              tooltip: paused ? 'Play' : 'Pause on this moment',
+              onPressed: (!_playing || info == null || info['replay'] == true)
+                  ? null
+                  : () {
+                      _awayPaused = false;
+                      _sendLive({'cmd': paused ? 'play' : 'pause'});
+                    },
+              icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+            ),
+            const SizedBox(width: Fx.s8),
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('rail-use-frame'),
+                onPressed: (!_playing || _framing) ? null : _useCurrentFrame,
+                icon: _framing
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.center_focus_strong, size: 18),
+                label: const Text('Use this frame'),
+              ),
+            ),
+          ]);
+        },
+      ),
+      const SizedBox(height: Fx.s16),
+      Text('Drawing on', style: Fx.caption(context).copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: Fx.s4),
+      AspectRatio(
+        aspectRatio: 16 / 9,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Fx.radiusSm),
+          child: version == null
+              ? ColoredBox(color: Fx.panel(context))
+              : Image.network(_cameraApi.referenceFrameUrl(version), key: ValueKey('rail-frame-$version'), fit: BoxFit.cover, gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => ColoredBox(color: Fx.panel(context))),
+        ),
+      ),
+      const SizedBox(height: Fx.s8),
+      Text(
+        'The video keeps playing. Pause on the moment you want, then press Use this frame. The rules change only when you press Apply.',
+        style: Fx.caption(context),
+      ),
+    ]);
   }
 
   /// "Change source": a phone, CCTV or another laptop (by address), or a video file.

@@ -19,7 +19,7 @@ class OverlayLayer {
   static const pathsKey = 'crossing_solid_line:paths';
 
   /// The rules that judge a vehicle from the way it drove: they share the light path line (the same list as the backend's PATH_RULES).
-  static const pathRules = ['crossing_solid_line', 'illegal_turn', 'swerving', 'overtaking_on_right'];
+  static const pathRules = ['crossing_solid_line', 'illegal_turn', 'illegal_u_turn', 'swerving', 'overtaking_on_right'];
 
   /// The layers of a live setup (GET /settings/live/setup): one for each switched-on violation that has overlay objects. A violation that is
   /// switched off, or has none, has no row, so rows appear and go with the violations.

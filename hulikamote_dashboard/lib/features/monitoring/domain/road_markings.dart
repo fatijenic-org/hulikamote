@@ -20,6 +20,7 @@ class RoadMarkingMap {
     ('Road or lane with a direction', 'illegal_turn'),
     ('Road: national highway, or a road a sign is put on', 'tricycle_on_highway'),
     ('Road a no-trucks sign is put on', 'truck_ban'),
+    ('Road a no-U-turn sign is put on', 'illegal_u_turn'),
     ('Sidewalk', 'sidewalk_driving'),
   ];
 
@@ -76,7 +77,7 @@ class RoadMarkingMap {
   }
 
   /// The rules whose signs can be put on a road of the Road step.
-  static const roadSignKeys = {'restricted_lane', 'truck_ban', 'tricycle_on_highway'};
+  static const roadSignKeys = {'restricted_lane', 'illegal_turn', 'truck_ban', 'tricycle_on_highway', 'illegal_u_turn'};
 
   /// The roads a sign was put on, for [violationKey]: marking id -> the type of the first sign on it (a lane sign says the lane's type;
   /// null for the other rules).
@@ -97,12 +98,23 @@ class RoadMarkingMap {
     return [for (final s in raw) if (s == 'left' || s == 'right') s as String];
   }
 
+  /// The turns banned on road [roadId] by the no-turn signs put on it (Illegal turn: no_left_turn / no_right_turn), or null when no
+  /// such sign is on it. The road's arrow is "ahead", so left and right are the driver's left and right on that road.
+  static List<String>? signTurns(String roadId, Map<String, dynamic>? config) {
+    final sides = <String>{};
+    for (final s in (config?['signs'] as List? ?? const [])) {
+      if (s is! Map || s['road'] != roadId) continue;
+      sides.add(s['kind'] == 'no_right_turn' ? 'right' : 'left');
+    }
+    return sides.isEmpty ? null : sides.toList();
+  }
+
   /// A road or lane with a direction becomes an Illegal turn zone: the road, stretched a little past its far end (where the turn is made),
   /// the banned sides, the way the road runs (only vehicles that came in along it count: the incoming and the outgoing road judge their
   /// own traffic), and the banned turns as arrows ([turn_arrow_left] / [turn_arrow_right] for the live picture, `ui_vectors` for the
   /// zone editor). Null when no turn is banned.
   static Map<String, dynamic>? _turnZone(RoadArea m, Map<String, dynamic>? config) {
-    final banned = bannedTurns(config);
+    final banned = signTurns(m.id, config) ?? bannedTurns(config);   // a no-turn sign on this road decides; else the two chips
     if (banned.isEmpty) return null;
     final from = m.arrow.first, to = m.arrow.last;
     final run = to - from;

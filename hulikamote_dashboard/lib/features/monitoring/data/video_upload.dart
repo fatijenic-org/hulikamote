@@ -114,3 +114,27 @@ Future<Map<String, dynamic>> useLocalVideo(String path, {http.Client? client, St
     if (ownClient) sender.close();
   }
 }
+
+/// A video the backend has to convert before the Live Monitor can use it (a CCTV recorder export, a phone video ...): the answer of
+/// use-file / upload then is `{converting: true, job: {...}}`. This reads that job again:
+/// `{id, state: working | ready | failed | cancelled, progress: 0..1 or null, output, reason, error, name}`.
+Future<Map<String, dynamic>> getVideoConversion(String id, {http.Client? client, String baseUrl = ApiConstants.baseUrl}) =>
+    _convertCall('GET', id, '', client, baseUrl);
+
+/// Stops a conversion (the half-made copy is thrown away).
+Future<Map<String, dynamic>> cancelVideoConversion(String id, {http.Client? client, String baseUrl = ApiConstants.baseUrl}) =>
+    _convertCall('POST', id, '/cancel', client, baseUrl);
+
+Future<Map<String, dynamic>> _convertCall(String method, String id, String tail, http.Client? client, String baseUrl) async {
+  final ownClient = client == null;
+  final http.Client sender = client ?? http.Client();
+  try {
+    final uri = Uri.parse('$baseUrl/settings/video/convert/${Uri.encodeComponent(id)}$tail');
+    final response = await (method == 'GET' ? sender.get(uri) : sender.post(uri)).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) throw _refusal(response, 'Converting');
+    final body = jsonDecode(response.body);
+    return body is Map<String, dynamic> ? body : <String, dynamic>{};
+  } finally {
+    if (ownClient) sender.close();
+  }
+}

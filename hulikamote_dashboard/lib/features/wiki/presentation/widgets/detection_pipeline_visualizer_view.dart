@@ -7,8 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../domain/detection_pipeline_content.dart';
 import '../../domain/detection_pipeline_rules.dart';
 import 'detection_figure_kit.dart';
-import 'detection_judge_painters.dart';
-import 'detection_spine_painters.dart';
+import 'detection_figures.dart';
 
 /// Low-cognitive-load visualizer that follows a video frame through the nine
 /// steps of the detection engine and shows how each of the 25 violations is
@@ -871,40 +870,10 @@ class _DetectionPipelineVisualizerViewState
 
   // ── Figures ───────────────────────────────────────────────────────────────
 
-  double _aspect(DetectionFigure f) => switch (f) {
-        DetectionFigure.holdConfirm || DetectionFigure.marginConfirm => 3.2,
-        DetectionFigure.exitConfirm => 3.0,
-        _ => 2.5,
-      };
+  double _aspect(DetectionFigure f) => figureAspect(f);
 
   FigurePainter? _painterFor(PipelineStep st, DetectionRecipe r, double t, bool d) =>
-      switch (st.figure) {
-        DetectionFigure.frames => FramesPainter(t, d),
-        DetectionFigure.detector => DetectorPainter(t, d, cutoff: _cutoff),
-        DetectionFigure.zoneFilter => ZoneFilterPainter(t, d),
-        DetectionFigure.tracker => TrackerPainter(t, d),
-        DetectionFigure.ledger => LedgerPainter(t, d),
-        DetectionFigure.stopped => StoppedPainter(t, d),
-        DetectionFigure.wrongWay => WrongWayPainter(t, d),
-        DetectionFigure.wrongTurn => WrongTurnPainter(t, d),
-        DetectionFigure.crossLine => CrossLinePainter(t, d),
-        DetectionFigure.vehicleType => VehicleTypePainter(t, d),
-        DetectionFigure.weaving => WeavingPainter(t, d),
-        DetectionFigure.signal => SignalPainter(t, d),
-        DetectionFigure.riders => RidersPainter(t, d),
-        DetectionFigure.onboard => OnboardPainter(t, d),
-        DetectionFigure.helmet => HelmetPainter(t, d),
-        DetectionFigure.seatbelt => CabinPainter(t, d, phoneVariant: false),
-        DetectionFigure.phone => CabinPainter(t, d, phoneVariant: true),
-        DetectionFigure.mirror => MirrorPainter(t, d),
-        DetectionFigure.plate => PlatePainter(t, d),
-        DetectionFigure.holdConfirm => HoldConfirmPainter(t, d, caption: r.confirmLabel),
-        DetectionFigure.marginConfirm => MarginConfirmPainter(t, d, caption: r.confirmLabel),
-        DetectionFigure.exitConfirm => ExitConfirmPainter(t, d),
-        DetectionFigure.evidence => EvidencePainter(t, d),
-        DetectionFigure.ticket => TicketPainter(t, d),
-        DetectionFigure.voteConfirm => null,
-      };
+      figurePainterFor(st.figure, t, d, cutoff: _cutoff, confirmCaption: r.confirmLabel);
 
   Widget _figureBlock(_Pal p, PipelineStep st, DetectionRecipe r) {
     final painterAt = _painterFor(st, r, 0.4, p.dark);
