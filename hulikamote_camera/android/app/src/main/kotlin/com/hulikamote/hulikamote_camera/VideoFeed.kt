@@ -21,6 +21,7 @@ class VideoFeed(
     private val preset: Preset,
     private val onJpeg: (ByteArray) -> Unit,
     private val onError: (String) -> Unit,
+    private val onInfo: (String) -> Unit = {},
 ) : Feed {
     @Volatile private var running = false
     private var worker: Thread? = null
@@ -60,9 +61,11 @@ class VideoFeed(
                 decoder = MediaCodec.createByCodecName(info.name)
                 decoder.configure(format, null, null, 0)
                 decoder.start()
+                onInfo("Decoder: ${info.name}${if (isSoftware(info)) " (software)" else ""} for $mime ${width}x$height")
                 return decoder
             } catch (e: Exception) {
                 last = e
+                onInfo("Decoder ${info.name} refused: ${e.message ?: e.javaClass.simpleName}")
                 try { decoder?.release() } catch (_: Exception) {}
             }
         }
@@ -103,6 +106,8 @@ class VideoFeed(
             var inputDone = false
             var firstPts = -1L
             var startNs = 0L
+            var slowNoted = false
+            var frames = 0L
             while (running) {
                 if (!inputDone) {
                     val index = decoder.dequeueInputBuffer(10_000)
@@ -125,13 +130,24 @@ class VideoFeed(
                     }
                     val waitMs = (startNs + (info.presentationTimeUs - firstPts) * 1000 - System.nanoTime()) / 1_000_000
                     if (waitMs > 0) Thread.sleep(waitMs)
+                    if (waitMs < -250) {
+                        // The decoder is slower than the video (e.g. 4K on a software decoder). Dropping every late picture
+                        // froze the broadcast on the first one, so the clock restarts here: play at the decoder's speed.
+                        if (!slowNoted) { onInfo("The phone decodes this video slower than real time: it plays slower."); slowNoted = true }
+                        firstPts = info.presentationTimeUs
+                        startNs = System.nanoTime()
+                    }
                     val now = SystemClock.elapsedRealtime()
-                    if (waitMs > -100 && info.size > 0 && now - lastEncode >= minIntervalMs) {   // more than 0.1 s late: skip it
+                    val hasPicture = info.size > 0 || (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0
+                    if (hasPicture && now - lastEncode >= minIntervalMs) {      // at most preset.fps pictures a second
                         lastEncode = now
                         try {
                             val image = decoder.getOutputImage(out)
                             if (image != null) {
-                                try { onJpeg(Jpeg.encode(Yuv.of(image), preset.longSide, rotation, preset.quality)) }
+                                try {
+                                    onJpeg(Jpeg.encode(Yuv.of(image), preset.longSide, rotation, preset.quality))
+                                    if (++frames == 1L) onInfo("First picture sent (${image.width}x${image.height}, turned $rotation deg).")
+                                }
                                 finally { image.close() }
                             }
                         } catch (e: Exception) {
@@ -140,6 +156,7 @@ class VideoFeed(
                     }
                     decoder.releaseOutputBuffer(out, false)
                     if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        onInfo("Video ended: starting again from the beginning.")
                         source.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         decoder.flush()
                         inputDone = false

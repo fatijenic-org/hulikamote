@@ -172,6 +172,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             if (problem != null) ...[const SizedBox(height: 12), _banner(problem)],
             const SizedBox(height: 20),
             _connectCard(),
+            const SizedBox(height: 16),
+            _logCard(),
           ],
         ),
       ),
@@ -329,6 +331,55 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         const SizedBox(width: 10),
         Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5))),
       ]),
+    );
+  }
+
+  /// The phone's own log: what started, which decoder opened the video, every error. Folded away until needed.
+  Widget _logCard() {
+    final lines = _status.log;
+    final errors = lines.where((l) => l.contains('ERROR')).length;
+    return Container(
+      decoration: BoxDecoration(color: _card, borderRadius: BorderRadius.circular(16), border: Border.all(color: _line)),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Icon(Icons.receipt_long_rounded, color: errors > 0 ? _live : Colors.white60, size: 20),
+          title: Text(errors > 0 ? 'Log  ·  $errors error${errors == 1 ? '' : 's'}' : 'Log',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          trailing: IconButton(
+            tooltip: 'Copy log',
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            onPressed: lines.isEmpty ? null : () => _copy(lines.join('\n')),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          children: [
+            if (lines.isEmpty)
+              const Align(alignment: Alignment.centerLeft, child: Text('Nothing yet.', style: TextStyle(color: Colors.white54)))
+            else
+              Container(
+                constraints: const BoxConstraints(maxHeight: 240),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(10)),
+                child: SingleChildScrollView(
+                  reverse: true,
+                  child: SelectableText.rich(TextSpan(children: [
+                    for (final l in lines)
+                      TextSpan(
+                        text: '$l\n',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          height: 1.35,
+                          color: l.contains('ERROR') ? _live : Colors.white70,
+                        ),
+                      ),
+                  ])),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 

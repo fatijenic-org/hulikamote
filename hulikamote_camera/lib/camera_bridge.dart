@@ -29,6 +29,7 @@ class BroadcastStatus {
     this.port = 8080,
     this.error,
     this.addresses = const [],
+    this.log = const [],
   });
 
   final bool running;
@@ -37,6 +38,9 @@ class BroadcastStatus {
   final int port;
   final String? error;
   final List<PhoneAddress> addresses;
+
+  /// What the phone did, newest last (start, decoder chosen, errors ...).
+  final List<String> log;
 
   factory BroadcastStatus.fromMap(Map<dynamic, dynamic> m) => BroadcastStatus(
     running: m['running'] == true,
@@ -48,6 +52,7 @@ class BroadcastStatus {
       for (final a in (m['addresses'] as List? ?? const []))
         PhoneAddress(label: '${(a as Map)['label']}', url: '${a['url']}'),
     ],
+    log: [for (final line in (m['log'] as List? ?? const [])) '$line'],
   );
 
   /// What the laptop opens through the USB cable (adb forward makes the phone's port 8080 the laptop's port 8080).
