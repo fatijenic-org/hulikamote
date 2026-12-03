@@ -51,3 +51,8 @@ models:
     imgsz: 960          # signs on a CCTV picture are small: a bigger input keeps them
     epochs: 80
     note: "First set = our own signs painted on road pictures (scripts/make_sign_dataset.py). Add real sign photos and train again."
+
+  mirror_specialist:
+    imgsz: 320          # motorcycle crops, like the helmet and cabin models
+    epochs: 80
+    note: "First set = the cabin dataset's mirror boxes (scripts/make_mirror_dataset.py). Add Labeller pictures, incl. bikes with no mirror."

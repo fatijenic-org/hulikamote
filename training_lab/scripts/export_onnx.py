@@ -26,6 +26,7 @@ MODEL_OUTPUT_NAMES = {
     "plate_specialist":  "plate_specialist.onnx",
     "cabin_specialist":  "cabin_specialist.onnx",
     "sign_detector":     "sign_detector.onnx",
+    "mirror_specialist": "mirror_specialist.onnx",
 }
 
 
@@ -93,6 +94,7 @@ def export(model_name: str, run: str | None, deploy: bool = True):
         "plate_specialist": "Plate Models",
         "cabin_specialist": "Cabin Models",
         "sign_detector": "Sign Detectors",
+        "mirror_specialist": "Mirror Detectors",
     }
     
     sub_dir = category_map.get(model_name, "Other Models")

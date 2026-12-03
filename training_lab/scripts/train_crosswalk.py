@@ -39,7 +39,7 @@ def main() -> None:
         wait_for(args.wait_pid)
     from ultralytics import YOLO
     model = YOLO("yolo11n-pose.yaml").load(str(REPO / "yolo11n.pt"))      # pose head, backbone from the local detection weights
-    model.train(data=str(DATA), epochs=args.epochs, imgsz=args.imgsz, batch=args.batch, workers=2, plots=False,
+    model.train(data=str(DATA), epochs=args.epochs, imgsz=args.imgsz, batch=args.batch, workers=0, plots=False,
                 project=str(ROOT / "runs" / "crosswalk_detector"), name="train", exist_ok=False, patience=15)
     best = Path(model.trainer.best)
     onnx = Path(YOLO(str(best)).export(format="onnx", imgsz=args.imgsz, opset=12, simplify=False))

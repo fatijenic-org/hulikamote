@@ -1,0 +1,12 @@
+# Side-mirror detector (Models > Side mirrors). Motorcycle crops; box each mirror (glass and housing, not the stalk).
+# Missing Side Mirror counts the mirrors found on a motorcycle. First set: the mirror boxes of the cabin dataset
+# (scripts/make_mirror_dataset.py); the Labeller's "Side mirror (motorcycles)" target adds to it.
+
+path: datasets/mirror_specialist
+train: images/train
+val: images/val
+test: images/test
+
+nc: 1
+names:
+  0: side_mirror

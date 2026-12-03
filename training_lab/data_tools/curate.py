@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .common import (DATASETS, SPLITS, Box, canonical_dirs, class_names, clean_boxes, dump_json, hamming,
-                     inspect_image, load_yaml, pairs, quarantine, read_yolo, source_of, write_jpeg, write_yolo)
+                     inspect_image, load_yaml, pairs, quarantine, read_yolo, read_yolo_tails, source_of, write_jpeg, write_yolo)
 
 PROTECTED_PREFIX = "harvest__"
 MIN_SIDE = 32
@@ -125,7 +125,9 @@ def check(item: Item, nc: int, max_side: int) -> None:
         return
     raw = read_yolo(item.lbl)
     item.boxes, dropped = clean_boxes(raw, item.info["w"], item.info["h"], nc)
-    if len(item.boxes) != len(raw) or dropped["clipped"]:
+    if any(read_yolo_tails(item.lbl)):
+        pass                                           # pose labels (keypoints) are never rewritten here: that would drop the points
+    elif len(item.boxes) != len(raw) or dropped["clipped"]:
         item.fixed_labels = True
         item.issues.append("fixed_boxes")
     if not item.boxes:

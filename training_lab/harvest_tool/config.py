@@ -84,7 +84,8 @@ FOCUS_MODELS = {
     "side_mirror": {
         "title": "Side mirror (motorcycles)",
         "does": "finds the side mirrors of a motorcycle",
-        "base": "cabin_specialist",
+        "base": "cabin_specialist",          # whose detector suggests boxes (until the mirror model is trained)
+        "dataset": "mirror_specialist",      # where the labels go: its own 1-class dataset (Models > Side mirrors trains it)
         "classes": ["side_mirror"],
     },
 }
@@ -97,6 +98,12 @@ def known_model(model: str) -> bool:
 def base_model(model: str) -> str:
     """The model whose dataset and detector a labelling target uses (itself, unless it is a focus target)."""
     return FOCUS_MODELS.get(model, {}).get("base", model)
+
+
+def dataset_key(model: str) -> str:
+    """The dataset folder a labelling target's pictures go to (datasets/<key>): its own, or a focus target's 'dataset'."""
+    spec = FOCUS_MODELS.get(model)
+    return spec.get("dataset", spec["base"]) if spec else model
 
 
 def model_spec(model: str) -> dict:
@@ -190,12 +197,20 @@ def active_vehicle_onnx(paths: Paths) -> Path | None:
 
 def dataset_class_names(paths: Paths, model: str) -> list[str]:
     """The class list of the dataset the labels belong to (the big model's, for a focus target)."""
-    return class_names(paths, base_model(model))
+    return class_names(paths, dataset_key(model))
 
 
 def dataset_class_ids(paths: Paths, model: str) -> list[int]:
     """Labelling class number -> the dataset's class number. Same numbers for a normal model; a focus target maps its own class
     to the big model's number (side_mirror -> 4 in the cabin dataset)."""
+    if model not in FOCUS_MODELS:
+        return list(range(len(class_names(paths, model))))
+    big = class_names(paths, dataset_key(model))
+    return [big.index(c) for c in FOCUS_MODELS[model]["classes"]]
+
+
+def detector_class_ids(paths: Paths, model: str) -> list[int]:
+    """Labelling class number -> the class number of the detector that suggests boxes (the base model's)."""
     if model not in FOCUS_MODELS:
         return list(range(len(class_names(paths, model))))
     big = class_names(paths, base_model(model))
