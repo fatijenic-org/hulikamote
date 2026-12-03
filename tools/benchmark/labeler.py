@@ -154,11 +154,12 @@ def needs_zone(violations) -> list[str]:
 
 
 def register(clip: dict, video: Path, bench: Path, note: str = "", setup: dict | None = None, reverse_counterflow: bool = False,
-             incoming_two_wheelers: bool = False, overloading_max_riders: int | None = None) -> str:
+             incoming_two_wheelers: bool = False, overloading_max_riders: int | None = None, camera: str = "") -> str:
     """Write the clip's settings and add it to the registry. Returns the clip's id. Safe to call from several threads.
     [setup] = a saved setup's config (zones, signs and settings drawn for this camera view): the clip is then scored inside those zones.
     [incoming_two_wheelers] = demo: judge motorcycles and tricycles that come toward the camera too (a front view shows no plate).
-    [overloading_max_riders] = demo: the most riders a motorcycle may carry (default 2; 1 = every two-up motorcycle counts)."""
+    [overloading_max_riders] = demo: the most riders a motorcycle may carry (default 2; 1 = every two-up motorcycle counts).
+    [camera] = the camera (place) the long video comes from: written on the clip, so every event and ticket is tagged to it."""
     cid = service.safe_name(clip["name"], "The clip name")
     violations = sorted({e["violation"] for e in clip["events"]}) or []
     template_file = Path(bench) / "settings" / "public_helmet.json"
@@ -193,5 +194,7 @@ def register(clip: dict, video: Path, bench: Path, note: str = "", setup: dict |
         entry = service.upsert_clip(raw, cid, note or "Labelled in the dashboard's video labeller.", clip["clean"], clip["events"])
         entry["file"] = str(video).replace("\\", "/")
         entry["settings"] = settings_rel
+        if camera.strip():
+            entry["camera"] = camera.strip()[:60]
         registry.save_raw(raw, f)
     return cid
