@@ -37,16 +37,31 @@ class SliceStore {
     return list is List ? [for (final s in list) if (s is Map) Map<String, dynamic>.from(s)] : const [];
   }
 
+  static String _metaKey(String videoPath) => 'meta::$videoPath';
+
+  /// The per-video choices (setup, camera name) saved for this video (empty when none).
+  Future<Map<String, dynamic>> loadMeta(String videoPath) async {
+    if (!enabled) return const {};
+    final m = (await _readAll())[_metaKey(videoPath)];
+    return m is Map ? Map<String, dynamic>.from(m) : const {};
+  }
+
+  /// Saves the per-video choices.
+  Future<void> saveMeta(String videoPath, Map<String, dynamic> meta) => _write(_metaKey(videoPath), meta);
+
   /// Replaces the slices saved for this video. An empty list removes the entry.
-  Future<void> save(String videoPath, List<Map<String, dynamic>> slices) {
+  Future<void> save(String videoPath, List<Map<String, dynamic>> slices) => _write(videoPath, slices.isEmpty ? null : slices);
+
+  /// Writes one entry (null removes it).
+  Future<void> _write(String key, Object? value) {
     if (!enabled) return Future.value();
     _queue = _queue.then((_) async {
       try {
         final all = await _readAll();
-        if (slices.isEmpty) {
-          all.remove(videoPath);
+        if (value == null) {
+          all.remove(key);
         } else {
-          all[videoPath] = slices;
+          all[key] = value;
         }
         await _file.parent.create(recursive: true);
         final tmp = File('${_file.path}.tmp');

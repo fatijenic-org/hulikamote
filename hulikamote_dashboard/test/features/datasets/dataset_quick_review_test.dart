@@ -8,7 +8,6 @@ import 'package:http/testing.dart';
 import 'package:hulikamote_dashboard/core/utils/external_apps.dart';
 import 'package:hulikamote_dashboard/features/datasets/data/dataset_viewer_api.dart';
 import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_quick_review.dart';
-import 'package:hulikamote_dashboard/features/datasets/presentation/widgets/dataset_relabel_tab.dart';
 
 const _classes = ['motorcycle', 'car', 'bus', 'truck', 'person', 'tricycle', 'jeepney'];
 
@@ -336,47 +335,6 @@ void main() {
       expect(find.text('Reading the pictures...'), findsOneWidget);
       await tester.pumpWidget(const SizedBox()); // leave: the poll timer stops with the page
       await tester.pump();
-    });
-  });
-
-  group('inside the Relabel tab', () {
-    Future<void> openTab(WidgetTester tester, FakeViewer fake, {String dataset = 'primary_anchor', List<String>? classes}) async {
-      tester.view.physicalSize = const Size(1500, 1000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final client = MockClient((r) async {
-        if (r.url.path == '/api/facets') return _json({'classes': {}, 'sources': {}, 'counts': {}});
-        if (r.url.path == '/api/sizes') return _json({'state': 'ready', 'done': 0, 'total': 0});
-        return fake.handle(r);
-      });
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: DatasetRelabelTab(
-            api: DatasetViewerApi(const DatasetViewerEndpoint('http://127.0.0.1:8766', 't'), client: client),
-            dataset: dataset,
-            classNames: classes ?? fake.classes,
-            training: false,
-            onChanged: () async {},
-          ),
-        ),
-      ));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('the vehicle dataset opens on the quick review, and All tools is one press away', (tester) async {
-      await openTab(tester, FakeViewer());
-      expect(find.byKey(const Key('relabel-mode')), findsOneWidget);
-      expect(find.byKey(const Key('quick-tile-0')), findsOneWidget);
-      await tester.tap(find.text('All tools'));
-      await tester.pumpAndSettle();
-      expect(find.text('Review individual boxes and correct their class labels.'), findsOneWidget);
-      expect(find.byKey(const Key('quick-tile-0')), findsNothing);
-    });
-
-    testWidgets('another dataset has no quick review: the Relabel tab is as it was', (tester) async {
-      await openTab(tester, FakeViewer(), dataset: 'helmet_specialist', classes: ['rider_with_helmet', 'rider_without_helmet']);
-      expect(find.byKey(const Key('relabel-mode')), findsNothing);
-      expect(find.text('Review individual boxes and correct their class labels.'), findsOneWidget);
     });
   });
 }

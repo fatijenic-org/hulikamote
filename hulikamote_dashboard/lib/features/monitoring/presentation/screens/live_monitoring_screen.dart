@@ -546,6 +546,10 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
   Future<void> _openCameraInput() async {
     final changed = await showDialog<bool>(context: context, builder: (_) => CameraInputDialog(api: _cameraApi));
     if (changed == true && mounted) {
+      if (!_playing) {                     // a new camera plays at once
+        await _connect();
+        return;
+      }
       try {
         await _pollCamera();
       } catch (_) {}
@@ -619,12 +623,11 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
     }
   }
 
-  /// Start: the violations are set up first, so the one thing the screen then offers is the button for that (Skip uses what is set up
-  /// now). Nothing is connected until the setup is applied or skipped.
+  /// Start: the source plays at once with what is set up now; "Set up violations" works while it plays.
   Future<void> _startMonitoring() async {
     if (!await _loadSource()) return;           // the backend, or the video relay, is not ready: the reason is shown
-    unawaited(_cameraApi.prepareFeed());        // the models load and warm up in the backend while the operator sets up (or skips)
-    if (mounted) setState(() => _gate = true);
+    unawaited(_cameraApi.prepareFeed().catchError((_) {}));
+    if (mounted) await _connect(checked: true);
   }
 
   /// Skip the setup: watch with the violations that are set up now.
@@ -800,7 +803,7 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
     }
   }
 
-  /// The video is the source now. Another video needs its own setup, so a running feed stops and Start asks for it again.
+  /// The video is the source now: it plays at once (a running feed restarts on it). Set up violations can be done while it plays.
   void _fileReady(String name, Map<String, dynamic> answer) {
     if (_isPlaying) _stopMonitoring();
     _resumable = false;                         // a new video: nothing to resume
@@ -814,6 +817,8 @@ class _LiveMonitoringScreenState extends State<LiveMonitoringScreen> {
     _uploadFade = Timer(const Duration(seconds: 25), () {
       if (mounted && _upload?.stage == UploadStage.done) setState(() => _upload = null);
     });
+    unawaited(_cameraApi.prepareFeed().catchError((_) {}));
+    unawaited(_connect());
   }
 
   Future<void> _sendVideo(String path, String name) async {

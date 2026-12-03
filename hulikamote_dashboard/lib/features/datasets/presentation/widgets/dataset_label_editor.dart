@@ -40,7 +40,8 @@ class DatasetLabelEditor extends StatefulWidget {
 class _Box {
   int cls;
   double cx, cy, w, h;
-  _Box(this.cls, this.cx, this.cy, this.w, this.h);
+  final int src; // index of this box in the label file (-1 = new); the backend keeps that box's pose points
+  _Box(this.cls, this.cx, this.cy, this.w, this.h, [this.src = -1]);
   double get x1 => cx - w / 2;
   double get y1 => cy - h / 2;
   double get x2 => cx + w / 2;
@@ -54,7 +55,7 @@ class _Box {
     h = b - t;
   }
 
-  List<num> get row => [cls, cx, cy, w, h];
+  List<num> get row => [cls, cx, cy, w, h, src];
 }
 
 enum _Save { idle, saving, saved, failed }
@@ -122,11 +123,11 @@ class _DatasetLabelEditorState extends State<DatasetLabelEditor> {
       setState(() {
         _data = data;
         _boxes = [
-          for (final b in (data['boxes'] as List? ?? const []))
+          for (final (i, b) in (data['boxes'] as List? ?? const []).indexed)
             () {
               final m = b as Map;
               final xywh = (m['box'] as List).map((v) => (v as num).toDouble()).toList();
-              return _Box((m['cls'] as num).toInt(), xywh[0], xywh[1], xywh[2], xywh[3]);
+              return _Box((m['cls'] as num).toInt(), xywh[0], xywh[1], xywh[2], xywh[3], i);
             }(),
         ];
         _save = _Save.idle;
@@ -325,7 +326,7 @@ class _DatasetLabelEditorState extends State<DatasetLabelEditor> {
     }
   }
 
-  _Box _copy(_Box b) => _Box(b.cls, b.cx, b.cy, b.w, b.h);
+  _Box _copy(_Box b) => _Box(b.cls, b.cx, b.cy, b.w, b.h, b.src);
 
   void _panUpdate(DragUpdateDetails d) {
     final s = _selected;

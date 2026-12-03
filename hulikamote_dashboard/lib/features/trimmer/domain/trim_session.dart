@@ -78,6 +78,37 @@ class TrimSession extends ChangeNotifier {
 
   String get name => path.split(RegExp(r'[\\/]')).last;
 
+  /// Benchmark labelling: the saved setup (zones, lines and signs) of THIS video's camera view. Null = nothing drawn.
+  /// Kept per video, so opening another video never scores it with the wrong road.
+  String? setupId;
+
+  /// The camera (place) this video comes from. Every clip and event is tagged with it. Empty = the video's own name.
+  String camera = '';
+
+  /// The camera tag that is sent: what the person typed, else the video's name without its extension.
+  String get cameraTag => camera.trim().isNotEmpty ? camera.trim() : name.replaceAll(RegExp(r'\.[A-Za-z0-9]+$'), '');
+
+  void setSetup(String? id) {
+    if (id == setupId) return;
+    setupId = id;
+    notifyListeners();
+  }
+
+  void setCamera(String text) {
+    if (text == camera) return;
+    camera = text;
+    notifyListeners();
+  }
+
+  /// The per-video choices as plain data (saved next to the slices).
+  Map<String, dynamic> metaJson() => {'setup_id': setupId, 'camera': camera};
+
+  void restoreMeta(Map<String, dynamic> m) {
+    setupId = m['setup_id'] is String ? m['setup_id'] as String : null;
+    camera = '${m['camera'] ?? ''}';
+    notifyListeners();
+  }
+
   /// The length is known, so clips can be made.
   bool get ready => duration > 0;
 

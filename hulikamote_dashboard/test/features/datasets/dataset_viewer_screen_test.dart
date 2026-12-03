@@ -156,34 +156,21 @@ void main() {
     expect(find.text('Overview'), findsOneWidget);
     expect(find.text('Could not connect to the dataset service'), findsNothing);
 
-    await tester.tap(find.text('Select all matching'));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select all matching (Ctrl+A)'));
     await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Relabel'));
-    await tester.tap(find.text('Relabel'));
+    // bulk class change lives in the Gallery's selection bar (the Relabel tab is gone)
+    expect(find.text('Relabel'), findsNothing);
+    await tester.tap(find.text('Change class'));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Review individual boxes and correct their class labels.'),
-      findsOneWidget,
-    );
-    expect(find.text('sample.jpg'), findsOneWidget);
-    expect(find.text('No boxes match these filters.'), findsNothing);
-    expect(find.text('motorcycle'), findsWidgets);
-
-    final selectPage = tester.widget<TextButton>(
-      find.widgetWithText(TextButton, 'Select page'),
-    );
-    expect(selectPage.onPressed, isNotNull);
-    selectPage.onPressed!();
-    await tester.pump();
-    expect(find.text('1 selected'), findsOneWidget);
-    await tester.tap(find.text('Preview class change'));
+    await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('Review label changes'), findsOneWidget);
-    await tester.tap(find.text('Confirm and relabel'));
+    await tester.tap(find.text('Change'));
     await tester.pumpAndSettle();
-    expect(find.text('Relabeled 1 boxes in 1 pictures.'), findsOneWidget);
+    expect(find.text('Changed 1 boxes in 1 pictures.'), findsOneWidget);
 
     await tester.tap(find.text('Overview'));
     await tester.pumpAndSettle();

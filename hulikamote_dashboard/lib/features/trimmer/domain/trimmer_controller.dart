@@ -36,9 +36,21 @@ class TrimmerController extends ChangeNotifier {
   /// Benchmark labelling is on: slices get violation labels and export into the benchmark folder.
   bool benchmarkMode = false;
 
-  /// The saved setups on offer, and the one picked: its zones and overlays are used to score the clips (null = none: zone rules have no zone).
+  /// The saved setups on offer. The one picked belongs to each video (TrimSession.setupId): its zones and overlays score that video's clips.
   List<SavedSetup> setups = const [];
-  String? setupId;
+
+  /// The setup of the video on screen (null = none drawn).
+  String? get setupId => active?.setupId;
+
+  /// The setup picked for the video on screen, or null.
+  SavedSetup? get activeSetup {
+    final id = setupId;
+    if (id == null) return null;
+    for (final s in setups) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
 
   /// Demo: motorcycles and tricycles coming toward the camera are judged too (a front view shows no plate). Only for two-wheeler rules.
   bool incomingTwoWheelers = false;
@@ -86,7 +98,9 @@ class TrimmerController extends ChangeNotifier {
   Future<void> loadSetups() async {
     try {
       setups = await api.setups();
-      if (setupId != null && !setups.any((s) => s.id == setupId)) setupId = null;
+      for (final s in sessions) {
+        if (s.setupId != null && !setups.any((p) => p.id == s.setupId)) s.setSetup(null);
+      }
     } on TrimmerApiException {
       setups = const [];
     }
@@ -94,7 +108,7 @@ class TrimmerController extends ChangeNotifier {
   }
 
   void setSetup(String? id) {
-    setupId = id;
+    active?.setSetup(id);
     _changed();
   }
 
@@ -202,7 +216,9 @@ class TrimmerController extends ChangeNotifier {
   /// Brings back the slices saved for this video, then keeps saving every change (a moment after the last one).
   Future<void> _restoreSaved(TrimSession session) async {
     final saved = await store.load(session.path);
+    final meta = await store.loadMeta(session.path);
     if (_disposed) return;
+    if (meta.isNotEmpty) session.restoreMeta(meta);
     if (saved.isNotEmpty && session.clips.isEmpty) {
       session.restore(saved);
       notice = 'Brought back ${saved.length} saved slice${saved.length == 1 ? '' : 's'} of ${session.name}.';
@@ -210,7 +226,10 @@ class TrimmerController extends ChangeNotifier {
     }
     session.addListener(() {
       _saveTimers[session.path]?.cancel();
-      _saveTimers[session.path] = Timer(const Duration(milliseconds: 400), () => store.save(session.path, session.toJson()));
+      _saveTimers[session.path] = Timer(const Duration(milliseconds: 400), () {
+        store.save(session.path, session.toJson());
+        store.saveMeta(session.path, session.metaJson());
+      });
     });
   }
 
@@ -279,7 +298,8 @@ class TrimmerController extends ChangeNotifier {
       final started = await api.startBenchmark(
         session.path,
         slices,
-        setupId: setupId,
+        setupId: session.setupId,
+        camera: session.cameraTag,
         reverseCounterflow: reverseCounterflow && pending.any((c) => c.labels.contains('counterflow')),
         incomingTwoWheelers: incomingTwoWheelers && pending.any((c) => c.labels.any(twoWheelerRules.contains)),
         overloadingMaxRiders: overloadingLimit != 2 && pending.any((c) => c.labels.contains('overloading')) ? overloadingLimit : null,
