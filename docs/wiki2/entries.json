@@ -1,0 +1,285 @@
+{
+  "areas": [
+    {
+      "id": "tracking",
+      "title": "Tracking"
+    },
+    {
+      "id": "live",
+      "title": "Live Monitor"
+    }
+  ],
+  "entries": [
+    {
+      "id": "track-guard",
+      "title": "The track guard",
+      "area": "tracking",
+      "summary": "A strict test: is this box really the same car, going the same way?",
+      "lead": "Before a box is added to a car's folder, the guard asks: could this car really be here now? If the answer is no, the box does not join that car's ticket.",
+      "diagram": "jump",
+      "constants": {
+        "BACK_TOL": "hulikamote_backend/engine/track_guard.py:BACK_TOL",
+        "AHEAD_FACTOR": "hulikamote_backend/engine/track_guard.py:AHEAD_FACTOR",
+        "AHEAD_SLACK": "hulikamote_backend/engine/track_guard.py:AHEAD_SLACK",
+        "SIDE_TOL": "hulikamote_backend/engine/track_guard.py:SIDE_TOL",
+        "SIDE_PER_TRAVEL": "hulikamote_backend/engine/track_guard.py:SIDE_PER_TRAVEL"
+      },
+      "sections": [
+        {
+          "h": "The problem it solves",
+          "text": "The tracker (DeepSORT) gives every car a number, and each number has a folder (the **ledger**). Sometimes the tracker gives one car's number to another car: the car behind, the car in the next lane, a car on the other side of the road.\n\nThe folder then holds the photos of two cars, and the ticket shows a jump. The picture above shows exactly that. Press Play, then switch the guard on."
+        },
+        {
+          "h": "How it thinks",
+          "text": "It looks at the car's **own direction**, taken from its last positions. It measures every distance in **box sizes** (the longer side of the car's box), so a far car and a near car are judged the same way.\n\nA box is **rejected** when it is:\n\n- **behind** where the car was heading (more than {{value:hulikamote_backend/engine/track_guard.py:BACK_TOL}} box sizes back),\n- **too far ahead** of what the car's speed explains (that is the car in front),\n- **beside** the car (the next lane, or the other side of the road),\n- a very different **size**, a different **kind** (a motorcycle that became a bus) or a different **colour**,\n- or the car was out of sight for more than {{value:hulikamote_backend/engine/track_guard.py:MAX_GAP_S}} seconds.\n\nThe blue area below is the allowed place. It is built from the real numbers in the code. Drag the test box around.",
+          "diagram": "same_car"
+        },
+        {
+          "h": "The test, in code",
+          "text": "This is the real function. It runs for every box in every picture. It returns nothing when the box is fine, or the reason it is rejected: `gap`, `size`, `far`, `behind`, `ahead` or `sideways`.\n\nRead it from the top: first the gap and the size, then the direction of the car, then the three direction tests (`behind`, `ahead`, `sideways`).",
+          "code": {
+            "file": "hulikamote_backend/engine/track_guard.py",
+            "symbol": "check",
+            "lines": 42,
+            "note": "check(history, new_box, now): history is the car's earlier positions, new_box is the box being judged."
+          }
+        },
+        {
+          "h": "Where the ledger asks it",
+          "text": "The ledger asks the guard before it accepts a box. It also checks the kind (a two-wheeler never becomes a four-wheeler) and, after a gap or a real move, the colour.",
+          "code": {
+            "file": "hulikamote_backend/engine/ledger.py",
+            "symbol": "_jump",
+            "lines": 14,
+            "note": "Returns why the box is not this car, or nothing."
+          }
+        },
+        {
+          "h": "What happens to a rejected box",
+          "text": "It does not join the old folder. It starts a **new folder** with a new number. The new numbers count up from 1,000,000, so they never clash with the tracker's own numbers. The old folder keeps its own photos.\n\nIn the backend log you will see `[TrackEvent] jump ... why=behind`. In the code, the first pass asks the guard for every box whose number already has a folder:",
+          "code": {
+            "file": "hulikamote_backend/engine/ledger.py",
+            "symbol": "update",
+            "from_text": "# Pass 1:",
+            "lines": 18,
+            "note": "Pass 1 of ActiveLedgerManager.update: a box whose tracker number already has a folder."
+          }
+        },
+        {
+          "h": "The limits you can tune",
+          "text": "All the limits are at the top of the file. Too strict, and one car becomes many small folders. Too loose, and tickets show two cars again.\n\nYou do not have to edit the file: the **Detection style** switch in the live rules bar (Clean, Balanced, Catch more) widens or keeps these limits together with the detector cutoffs.",
+          "code": {
+            "file": "hulikamote_backend/engine/track_guard.py",
+            "symbol": "MAX_GAP_S",
+            "lines": 14,
+            "note": "The limits. Distances are in box sizes."
+          }
+        },
+        {
+          "h": "The three styles",
+          "text": "Each style sets the car start cutoff, the keep score and how wide the guard limits are. The numbers are first guesses. They have not been measured on a real clip yet.",
+          "code": {
+            "file": "hulikamote_backend/engine/detection_style.py",
+            "symbol": "STYLES",
+            "lines": 5,
+            "note": "Clean, Balanced and Catch more."
+          }
+        }
+      ],
+      "terms": [
+        [
+          "Ledger",
+          "The folder of one car number. A ticket is a finished folder."
+        ],
+        [
+          "Heading",
+          "The direction the car has been moving in."
+        ],
+        [
+          "Jump",
+          "A tracker number that moved to a different car."
+        ],
+        [
+          "Box size",
+          "The longer side of the car's box. All distances are measured in this."
+        ],
+        [
+          "Tracker",
+          "The part that gives cars their numbers (DeepSORT). Its settings are locked."
+        ]
+      ],
+      "related": [],
+      "cites": [
+        {
+          "file": "hulikamote_backend/engine/track_guard.py",
+          "symbol": "check",
+          "note": "The test itself.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_backend/engine/ledger.py",
+          "symbol": "_jump",
+          "note": "Where the ledger asks the guard before it accepts a box.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_backend/engine/track_stitcher.py",
+          "symbol": "match_births",
+          "note": "The same test is used when a lost car is joined to a new number.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_backend/engine/detection_style.py",
+          "symbol": "apply",
+          "note": "Puts a style in force.",
+          "lines": 3
+        }
+      ]
+    },
+    {
+      "id": "video-convert",
+      "title": "Any video, any camera: auto-convert",
+      "area": "live",
+      "summary": "The Live Monitor makes any video or camera readable by itself. You only pick it.",
+      "lead": "CCTV recorders, phones and cameras all save video in different ways. Some of them the system cannot read well. Now the Live Monitor checks every video first. If it cannot read it well, it makes a plain copy once and plays that. A camera stream it cannot read is handed to a stronger reader.",
+      "diagram": "video_input",
+      "terms": [
+        [
+          "OpenCV",
+          "The part that opens videos and gives the pictures to the AI. It reads most videos, but not all."
+        ],
+        [
+          "ffmpeg",
+          "A free program that can read almost every video and camera format, and can make a plain copy of it."
+        ],
+        [
+          "Format",
+          "How a video is saved. A normal one is .mp4 with H.264 inside. CCTV recorders often use their own, such as Dahua .dav."
+        ],
+        [
+          "H.264 / H.265",
+          "Two ways to squeeze video. H.264 is the common one. H.265 is newer and smaller, and harder to read."
+        ],
+        [
+          "Stream",
+          "A video that never ends, sent live from a camera (rtsp://, http://)."
+        ],
+        [
+          "Pipe",
+          "A line between two programs: ffmpeg puts pictures in one end, the Live Monitor takes them out the other end."
+        ]
+      ],
+      "sections": [
+        {
+          "h": "The problem it solves",
+          "text": "A barangay CCTV, a recorder export on a USB stick and a phone video all look like \"a video\", but inside they are saved in different ways.\n\nBefore this, the Live Monitor only took .mp4, .avi, .mov, .mkv and .webm, and it trusted that OpenCV could read them. A Dahua **.dav** export could not even be picked. A phone video played, but its time ran wrong, because a phone changes its frame rate while it records. An **H.265** camera connected, then showed nothing.\n\nNow you just pick the video or type the camera address. The system sorts it out. Try the picture above."
+        },
+        {
+          "h": "Step 1: check the file",
+          "text": "When you pick a file, the backend first asks: can OpenCV read this **well**? It says no when:\n\n- the file is a **recorder format** (.dav, .264, .265, .ts, .mpg, .3gp, .flv, .wmv ...),\n- it **cannot be opened**, or the first picture **cannot be read**,\n- its **length or speed is unknown** (broken file index),\n- its **frame rate changes** by more than 5% (a phone video).\n\nIf none of these is true, the video plays at once, like before. Nothing is slower.",
+          "code": {
+            "file": "hulikamote_backend/engine/video_convert.py",
+            "symbol": "check",
+            "lines": 24,
+            "note": "Returns the reason in plain words, or None when the video plays as it is."
+          }
+        },
+        {
+          "h": "Step 2: convert it once",
+          "text": "If the check says no, **ffmpeg** makes a plain copy: picture only (no sound), **H.264** inside an **.mp4**, a **steady** frame rate, and a key picture every second so jumping in the video stays quick.\n\nIt uses the **graphics card** first (fast). If the card refuses, it uses the processor.\n\nThe copy is kept in `snapshots/converted/`. Its name is the video's **fingerprint** (made from pieces of the file, not its name). So the same video is never converted twice, even if you rename or move it.",
+          "code": {
+            "file": "hulikamote_backend/engine/video_convert.py",
+            "symbol": "convert_command",
+            "lines": 9,
+            "note": "The exact ffmpeg command: graphics card (nvenc) or processor (x264)."
+          }
+        },
+        {
+          "h": "What you see on the screen",
+          "text": "The card above the live picture says **Converting <name> so it plays**. It shows the reason, a bar that fills, and a **Stop converting** button. When it is done, the plain copy becomes the live source by itself and the card turns green.\n\nA raw .264 file often has no length inside. The bar then only moves, because nobody can know how far it is.",
+          "code": {
+            "file": "hulikamote_dashboard/lib/features/monitoring/presentation/screens/live_monitoring_screen.dart",
+            "symbol": "_readyOrConvert",
+            "lines": 36,
+            "note": "Asks the backend every second how far the conversion is, then uses the copy."
+          }
+        },
+        {
+          "h": "How the backend answers",
+          "text": "\"Use this file\" and \"Upload\" both run the check. If the file must be converted, the answer is not \"done\" but `{converting: true, job}`. The dashboard then follows the job with `GET /settings/video/convert/{id}` and can stop it with `POST /settings/video/convert/{id}/cancel`.",
+          "code": {
+            "file": "hulikamote_backend/routers/settings.py",
+            "symbol": "_convert_if_needed",
+            "lines": 10,
+            "note": "Starts the conversion, or finds it already done."
+          }
+        },
+        {
+          "h": "Streams: a stronger reader",
+          "text": "A camera stream never ends, so it cannot be converted first. Most cameras send **H.264**, which OpenCV reads directly. Nothing changes for them.\n\nWhen OpenCV **cannot open** a stream, or opens it but gets **no picture twice in a row** (often an H.265 camera), the reader switches to **ffmpeg**. ffmpeg reads the stream and sends plain pictures down a **pipe**. The rest of the system cannot tell the difference: it gets the same pictures. The live status then says `reader: ffmpeg`.\n\nTip: reading a big camera stream costs processor time either way. If the camera offers a smaller **sub-stream** (Hikvision `102`, Dahua `subtype=1`), use that.",
+          "code": {
+            "file": "hulikamote_backend/engine/camera_source.py",
+            "symbol": "_run",
+            "lines": 34,
+            "note": "The reader loop: counts connections that gave no picture and switches to the pipe after two."
+          }
+        },
+        {
+          "h": "The pipe, in code",
+          "text": "`FfmpegPipe` looks exactly like an OpenCV video to the rest of the code: it has `read()`, `get()` and `release()`. Each `read()` takes one picture's worth of bytes (width x height x 3 colours) from ffmpeg.",
+          "code": {
+            "file": "hulikamote_backend/engine/video_convert.py",
+            "symbol": "FfmpegPipe",
+            "lines": 40,
+            "note": "ffmpeg reads the stream; the Live Monitor reads raw pictures from its output."
+          }
+        },
+        {
+          "h": "What it does not change",
+          "text": "Only the **way in** changes. The AI, the rules and the tickets get the same pictures as before. Conversion makes a copy; your original video is never changed.\n\nNot tested yet: a real Dahua or Hikvision export, a real H.265 camera. The paths are built for them, but try one before you rely on it."
+        }
+      ],
+      "cites": [
+        {
+          "file": "hulikamote_backend/engine/video_convert.py",
+          "symbol": "check",
+          "note": "Decides if a file must be converted.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_backend/engine/video_convert.py",
+          "symbol": "Converter",
+          "note": "Runs the conversions in the background, one per video.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_backend/engine/video_convert.py",
+          "symbol": "FfmpegPipe",
+          "note": "Reads a stream OpenCV cannot read.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_backend/engine/camera_source.py",
+          "symbol": "_open_pipe",
+          "note": "Where the live reader switches to ffmpeg.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_backend/routers/settings.py",
+          "symbol": "video_convert_status",
+          "note": "How far a conversion is.",
+          "lines": 3
+        },
+        {
+          "file": "hulikamote_dashboard/lib/features/monitoring/presentation/widgets/upload_status_card.dart",
+          "symbol": "UploadStage",
+          "note": "The card's steps, now with converting.",
+          "lines": 3
+        }
+      ],
+      "related": [
+        "track-guard"
+      ]
+    }
+  ]
+}

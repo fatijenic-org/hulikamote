@@ -862,3 +862,72 @@ LEFT INCOMPLETE
 - Unrelated dirty worktree changes were left untouched.
 
 END OF SESSION 018
+
+---
+
+## SESSION 019
+DATE: 2026-11-30 (work of 2026-11-02 .. 2026-11-29; about 100 parallel conversations; 470 commits + 104 merges since the Session 018 wrap-up; 792 files, +141k / -10k lines; tags up to v0.0.93)
+BUILDER: Claude Opus 5.5 and Claude Sonnet 5.5 (many parallel conversations). This entry was written at wrap-up from git history, the project memory notes and the repo, not by the conversations themselves; the user said no session was wrapped between 2026-11-01 and now.
+
+WORK DONE
+- Violations 20 -> 25 registered (engine/violations): added illegal_loading, truck_ban, tricycle_on_highway, sidewalk_driving, double_parking (2026-10-29) and overtaking_on_right; the pickup / roof / kuliglig passenger rules became ONE passenger_outside rule (2026-11-17). whole_frame / needs_flow switches replaced the old "autoflow" switch (2026-11-12): 13 rules need no drawn zone.
+- Violation polish, one rule at a time (user's loop: define, read the rule, test on clips with truth, fix, record): overloading (first real-footage number: recall 2%), counterflow (recall fixes), illegal parking (blink exemption, one ticket per parked car, NO PARKING signs + legal reasons, stopwatch chip, early release), restricted lane (lane signs overlay, zone optional), crossing solid line (no ROI, many / bendable lines, footprint overlap, three false-flag passes), loading signs, truck ban (no zone, ban hours, time-of-video ladder), tricycle ban (no zone), illegal turn rebuild (TurnWatch, turn signs), illegal U-turn path watch, crosswalk overlay, incoming two-wheelers rule, track guard (strict same-vehicle gate), people from a second COCO detector, motorcycle cutoff 0.25.
+- Live Monitor rebuilt: first visit = "Set up violations"; Start gate + frame picker; Live Setup wizard (zones drawn on the live picture, Road step with Detect road [road_edges, auto lines, many-point editor, solid / stop line markings, incoming / outgoing sides], saved roads, sign picture tiles, parking reasons, turn bans, "Where photos are kept"); flow arrows + Reverse flow demo; boxes drawn like the Forensic replay; violation numbers (V7) + code guide; Connect phone; file / upload card + video time chip; pipeline overlap + step timer; start preload; timeline (output | backend | video) with pause / replay + "Save this run"; demo replay; replay a saved run; keep-score control; early release + Holding tab; sidebar Backend tile (start / force restart / shut down).
+- Plates: own OS process (plate_service / plate_worker), one-by-one queue for live tickets, re-read with raw + GAN crops, vote, plate must sit on the ticket's vehicle (lower 60%), privacy gate.
+- Models: Models hub (versions per job, "Use this"; training no longer auto-deploys); vehicle models train-3 (6 classes) and train-4 (7 classes with jeepney, ACTIVE since 2026-11-11); pickup class relabel tool; class-list warning; VEHICLE_MODEL_STEPS.md.
+- Data tools: Harvest a video (pick video + model, batches, sent straight to a dataset folder), Harvest labeller undo / redo, Labeller page (label every picture of a folder for one model, blur layer, "Mirrors" target), detail close-ups as extra evidence, dataset library (Roboflow sets merged, mirror data found), ReID finalize (96x192 input; harvester candidate 88.7% on 168 cars NOT deployed).
+- Benchmark: Trimmer page (slice long videos) + "Label for benchmark" (clips + events into the registry; one violation per clip; clean-for-violation; own setup editor; folder statistics; demo switches), public evaluation clip fetcher, first report trial-1 (2026-11-22), runner reads only A:/huli-kamote/benchmark-videos.
+- Promised features built: demerit points (1 confirmed ticket = 1 point); plate -> owner registry (made-up demo plates) + e-mail (Gmail or offline laptop mailbox) with every photo in the notice; PII blur at save time (engine/privacy.py); motorist app rebuilt (plate sign-in, appeals, notices, demerit card, redesign, dev mode); officer Appeals page + dashboard redesign (Overview); Supabase online mode (cloud.py, schema v2, one-click "Set up cloud", push); phone-as-camera Android app (hulikamote_camera) + one-click Connect phone + setup code.
+- Docs and tooling: docs reorganised into docs/agentic_workflows, final_documents, documentation_site (tools/doc_site), code_city; defense papers (consultation Q&A, checklists, violation lists, evaluation masterlist); tools/git_workflow.py (tagged v0.0.52 .. v0.0.93, syncs the public copy); Code City 3D review tool.
+- Investigations: helmet model does not fire on rear / top-down CCTV crops (8% reach 0.4); overloading is a person-detection problem, not a geometry one; ByteTrack leaves 58% of detections untracked; train-3 wins on its test split but loses on real clips; Seagate drive drops off USB mid-copy; public clips for evaluation; legal bases of the new rules.
+
+FILES TOUCHED (by area; counts are files ADDED since the Session 018 wrap-up)
+- hulikamote_backend/engine/** (52 new files) + engine/violations/** (25 modules) | live feed, road / zone finders, tracking guards, plate process, privacy, model hub, replay
+- hulikamote_backend/routers/{appeals,demerit,registry,notify,mailbox,dev,pair,trimmer}.py + settings / forensic / stream / training | new endpoints
+- hulikamote_backend/{emailer,cloud,cloud_setup,demerit_points,passwords,snapshot_location,clip_cutter}.py, setup_presets.json, live_record.json | notices, cloud, demerit, presets
+- hulikamote_backend/tests/** (45 new files; 1224 tests collected) | tests mirror the source tree
+- hulikamote_dashboard/lib/** (157 new files) + test/** (42) | appeals, demerit, registry, overview, models_hub, trimmer, labeller, wiki, docs, Live Setup, Live Monitor, Forensic
+- hulikamote_app/** | motorist portal rebuilt (plate sign-in, appeals, notices, design layer, dev mode)
+- hulikamote_camera/** (35 files) | NEW phone-as-camera Android app
+- supabase/{schema.sql,README.md} | NEW online mode
+- benchmarks/** , tools/benchmark/** | registry, labeled settings, report trial-1, public clips, labeler
+- tools/{git_workflow,model_compare,find_road_lines,class_flip_report,doc_site}.py | tooling
+- training_lab/{harvest_tool,dataset_viewer,scripts,runs,experiments}/** | video harvest, labelling, vehicle runs, ReID
+- docs/** | reorganised; final_documents, documentation_site, code_city added; docs/agentic_workflows/{HANDOVER,SESSION_LOG}.md, ledger/handovers/HANDOVER_SESSION_019.md
+- CLAUDE.md | paths pointed at docs/agentic_workflows
+
+BUGS FIXED (45 fix commits; the ones that matter)
+- Random native crash of the camera source | lock in camera_source.py (6 clean full-suite runs)
+- Backend started from the dashboard answered only on 127.0.0.1, so no phone could reach it | it listens on 0.0.0.0 and the dashboard shows the address
+- Live video lagged once plate reading was added (OCR + GAN ran in a thread of the backend process) | plate reading runs in its own OS process with a back-off queue
+- Live ticket looked up by track number alone showed the wrong evidence (live numbers restart each run) | lookup by run too
+- Solid line flagged random vehicles (tracker jumps, skewed lines, roadside cross traffic) | path-based, drive ALONG + STEER over, footprint overlap, lines from the Road step count
+- Illegal U-turn flagged random vehicles (heading swings at tracker jumps) | follows each vehicle's path
+- Passenger outside: a carried person became a "motorcycle"; the traffic model found no people; tiles setting was lost on every pipeline start | second COCO detector, tiles kept
+- Second parked car in a row not ticketed; blink window broke on a wobbling box | fixed in the parking rule and blink detector
+- Trimmer lost user slices on restart; benchmark folder statistics counted missing clips | slices saved after every change; counts only clips on disk
+- About 30 false widget-test failures (missing Roboto stand-in) | stand-in font added in tests
+- Live Restricted lane offered no-truck / no-tricycle signs that belong to other rules | removed from its list
+
+DECISIONS MADE
+- 25 violations in scope (the thesis list plus extras; the panel asked for 20+). Signal light and double parking are EXPERIMENTAL; Missing Side Mirror stays but cannot work until mirror data exists.
+- User rules (2026-11): ALWAYS WORK ON dev (no side branches, never push unless asked); merge finished work yourself; do not run or write tests unless asked; ASD-STE100 simple English with very few words; save user work to disk from version 1.
+- Demerit = 1 confirmed ticket = 1 point, derived on read; no invented legal weights. Plate registry uses made-up demo plates only.
+- Blur BEFORE saving a photo, fail closed; the violator's plate stays readable.
+- People come from a second detector (stock COCO); train-4 is the active vehicle model by the user's choice.
+- Truck ban: with no zone the whole picture is the banned road; the ticket shows where the time came from.
+- HELMET public clips are evaluation only (never train on them); the benchmark reads only A:/huli-kamote/benchmark-videos.
+- docs/project_map stays UNTRACKED (user told the git script to skip it); the wrap-up rebuilds it but does not commit it.
+- ORCHESTRATION_START / END were NOT edited (user rule), so their repository-map section is out of date; CLAUDE.md was corrected instead.
+
+LEFT INCOMPLETE
+- No violation has a real-footage verdict: one saved benchmark report (4 clips); overloading and no_helmet detection are weak on CCTV; the plate model is still the Vietnamese v1.
+- Most Session 019 features were checked only by analyze / scripts (user rule: no testing). The user must hand-check the Live Monitor list; a live rehearsal and a 30-minute run never happened.
+- Not proven on real services: Supabase project, Gmail send, FCM push, the APK and the camera app on a phone. Outcome of the LTO officer evaluation (due 2026-11-02) is unknown.
+- 25 commits are not pushed (dev vs origin/dev); the Firebase key is not confirmed rotated and is in remote history.
+- Another session's uncommitted work stays in the tree: routers/forensic.py and the plate_reads_panel.dart rework.
+- Legal bases still TO CONFIRM; real Zamboanga truck-ban hours unknown; sign detector not trained; no mirror / tinted-window data; Storage panel + retention rule, packaging, operator authentication still missing.
+- Flutter / app / training_lab test suites not re-run at wrap-up.
+- Backend wrap-up run: 1220 passed, 4 failed, 1 skipped (marks, websocket first message, cloud test without internet, small-people tiles); not investigated.
+
+END OF SESSION 019
